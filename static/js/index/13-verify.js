@@ -74,6 +74,9 @@ async function verifySelectedAccounts() {
                 success_count: ok,
                 failed_count: failed,
                 network_error_count: networkErrors,
+                phase: status.phase || '',
+                recheck_total: status.recheck_total || 0,
+                recheck_completed: status.recheck_completed || 0,
                 email: results.at(-1)?.email || '',
             });
             if (status.status === 'completed' || status.status === 'stopped' || status.status === 'failed') {

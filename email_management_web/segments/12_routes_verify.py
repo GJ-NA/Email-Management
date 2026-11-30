@@ -33,6 +33,9 @@ VERIFY_MAX_ACCOUNTS = 5000
 VERIFY_MAX_CONCURRENT_TASKS = 5
 VERIFY_CONCURRENCY_DEFAULT = 8
 VERIFY_CONCURRENCY_MAX = 16
+VERIFY_TRANSIENT_RETRY_BACKOFF_SECONDS = 0.8
+VERIFY_NETWORK_RECHECK_WORKERS = 2
+VERIFY_NETWORK_RECHECK_COOLDOWN_SECONDS = 1.0
 
 
 def ensure_verify_columns() -> None:
@@ -255,6 +258,30 @@ def verify_one_account(account: Dict[str, Any], probe_imap: bool) -> Dict[str, A
             result['verify_imap_status'] = 'failed'
             fallback_message = 'POP3 验证失败' if account_type == 'pop3' else 'IMAP 验证失败'
             result['error'] = sanitize_error_details(str(imap_result.get('error') or fallback_message))
+            if is_transient_mail_error(result['error']):
+                # 瞬时网络/代理抖动时做 1 次短退避重试
+                time.sleep(VERIFY_TRANSIENT_RETRY_BACKOFF_SECONDS)
+                retry_imap = (
+                    get_emails_pop3(
+                        email, imap_password_value, str(account.get('imap_host') or ''),
+                        int(account.get('imap_port') or 995), folder='inbox',
+                        provider=str(account.get('provider') or '163'), skip=0, top=1, proxy_url=proxy_url,
+                    )
+                    if account_type == 'pop3'
+                    else get_emails_imap_generic(
+                        email, imap_password_value, str(account.get('imap_host') or ''),
+                        int(account.get('imap_port') or 993), folder='inbox',
+                        provider=str(account.get('provider') or 'custom'), skip=0, top=1, proxy_url=proxy_url,
+                    )
+                )
+                if retry_imap.get('success'):
+                    result['verify_status'] = 'pop3_password_ok' if account_type == 'pop3' else 'imap_password_ok'
+                    result['verify_imap_status'] = 'ok'
+                    result['error'] = ''
+                    result['error_category'] = ''
+                    return finalize_verify_result(result, started)
+                result['error'] = sanitize_error_details(str(retry_imap.get('error') or fallback_message))
+            result['error_category'] = 'network' if is_transient_mail_error(result['error']) else 'permanent'
         return finalize_verify_result(result, started)
 
     if not client_id or not encrypted_refresh_token:
@@ -267,27 +294,26 @@ def verify_one_account(account: Dict[str, Any], probe_imap: bool) -> Dict[str, A
         result['error'] = sanitize_error_details(f'解密 refresh_token 失败: {exc}')
         return finalize_verify_result(result, started)
 
-    validation_result = test_refresh_token(
-        client_id,
-        refresh_token,
-        proxy_url,
-        fallback_proxy_urls,
-        authorizationtype=account.get('authorizationtype', ''),
-        return_channel=True,
-    )
-    if isinstance(validation_result, (tuple, list)) and len(validation_result) >= 3:
-        success, error_message, rotated = validation_result[:3]
-        successful_channel = (
-            normalize_account_authorization_type(validation_result[3])
-            if len(validation_result) >= 4 else ''
+    def _run_oauth_validation():
+        val = test_refresh_token(
+            client_id,
+            refresh_token,
+            proxy_url,
+            fallback_proxy_urls,
+            authorizationtype=account.get('authorizationtype', ''),
+            return_channel=True,
         )
-    else:
-        success, error_message, rotated, successful_channel = (
-            False,
-            'Token 验证返回格式无效',
-            '',
-            '',
-        )
+        if isinstance(val, (tuple, list)) and len(val) >= 3:
+            ok, err, rot = val[:3]
+            ch = normalize_account_authorization_type(val[3]) if len(val) >= 4 else ''
+            return ok, err, rot, ch
+        return False, 'Token 验证返回格式无效', '', ''
+
+    success, error_message, rotated, successful_channel = _run_oauth_validation()
+    if not success and is_transient_mail_error(error_message):
+        time.sleep(VERIFY_TRANSIENT_RETRY_BACKOFF_SECONDS)
+        success, error_message, rotated, successful_channel = _run_oauth_validation()
+
     if not success:
         result['verify_status'] = 'oauth_failed'
         result['error'] = sanitize_error_details(error_message or 'OAuth 验证失败')
@@ -305,7 +331,7 @@ def verify_one_account(account: Dict[str, Any], probe_imap: bool) -> Dict[str, A
         probe_order = ('imap', 'graph') if successful_channel == 'imap' else ('graph', 'imap')
         probe_errors: Dict[str, str] = {}
         probe_ok = False
-        for probe_channel in probe_order:
+        for probe_index, probe_channel in enumerate(probe_order):
             if probe_channel == 'graph':
                 graph_result = get_emails_graph(
                     client_id,
@@ -316,6 +342,17 @@ def verify_one_account(account: Dict[str, Any], probe_imap: bool) -> Dict[str, A
                     proxy_url=proxy_url,
                     fallback_proxy_urls=fallback_proxy_urls,
                 )
+                if not graph_result.get('success') and probe_index == 0 and is_transient_mail_error(graph_result.get('error')):
+                    time.sleep(VERIFY_TRANSIENT_RETRY_BACKOFF_SECONDS)
+                    graph_result = get_emails_graph(
+                        client_id,
+                        effective_token,
+                        folder='inbox',
+                        skip=0,
+                        top=1,
+                        proxy_url=proxy_url,
+                        fallback_proxy_urls=fallback_proxy_urls,
+                    )
                 if graph_result.get('success'):
                     result['verify_status'] = 'graph_ok'
                     result['authorizationtype'] = 'graph'
@@ -333,6 +370,18 @@ def verify_one_account(account: Dict[str, Any], probe_imap: bool) -> Dict[str, A
                     proxy_url=proxy_url,
                     fallback_proxy_urls=fallback_proxy_urls,
                 )
+                if not imap_result.get('success') and probe_index == 0 and is_transient_mail_error(imap_result.get('error')):
+                    time.sleep(VERIFY_TRANSIENT_RETRY_BACKOFF_SECONDS)
+                    imap_result = get_emails_imap(
+                        email,
+                        client_id,
+                        effective_token,
+                        folder='inbox',
+                        skip=0,
+                        top=1,
+                        proxy_url=proxy_url,
+                        fallback_proxy_urls=fallback_proxy_urls,
+                    )
                 if imap_result.get('success'):
                     result['verify_status'] = 'imap_ok'
                     result['verify_imap_status'] = 'ok'
@@ -504,12 +553,82 @@ def run_verify_task(task_id: str, account_ids: List[int], probe_imap: bool) -> N
 
         if pending_commits > 0:
             conn.commit()
+            pending_commits = 0
+
+        # 第二轮低并发自动复核：仅针对首轮因瞬时网络/代理抖动失败的账号，避免高并发误杀好号
+        if not (stop_event and stop_event.is_set()):
+            account_by_id = {int(acc['id']): acc for acc in accounts}
+            result_index_by_id = {
+                int(item['id']): idx
+                for idx, item in enumerate(results)
+                if item.get('id')
+            }
+            recheck_accounts = [
+                account_by_id[int(item['id'])]
+                for item in results
+                if item.get('error_category') == 'network' and int(item.get('id') or 0) in account_by_id
+            ]
+            if recheck_accounts:
+                with verify_tasks_lock:
+                    task = verify_tasks.get(task_id)
+                    if task:
+                        task.update({
+                            'phase': 'rechecking',
+                            'recheck_total': len(recheck_accounts),
+                            'recheck_completed': 0,
+                            'updated_at': time.time(),
+                        })
+                if VERIFY_NETWORK_RECHECK_COOLDOWN_SECONDS > 0:
+                    time.sleep(VERIFY_NETWORK_RECHECK_COOLDOWN_SECONDS)
+
+                recheck_done = 0
+                recheck_workers = min(VERIFY_NETWORK_RECHECK_WORKERS, len(recheck_accounts))
+                recheck_iter = iter(recheck_accounts)
+                recheck_pending = {}
+                with ThreadPoolExecutor(max_workers=recheck_workers, thread_name_prefix='account-verify-recheck') as executor:
+                    while len(recheck_pending) < recheck_workers and not (stop_event and stop_event.is_set()):
+                        acc = next(recheck_iter, None)
+                        if acc is None:
+                            break
+                        recheck_pending[executor.submit(verify_one_account, acc, probe_imap)] = acc
+
+                    while recheck_pending:
+                        done_futures, _ = wait(recheck_pending.keys(), return_when='FIRST_COMPLETED')
+                        for future in done_futures:
+                            recheck_pending.pop(future, None)
+                            try:
+                                retry_result = future.result()
+                            except Exception:
+                                retry_result = None
+                            recheck_done += 1
+                            if retry_result and retry_result.get('id'):
+                                persist_verify_result(conn, retry_result)
+                                conn.commit()
+                                public_retry = {k: v for k, v in retry_result.items() if k != 'rotated_refresh_token'}
+                                target_idx = result_index_by_id.get(int(retry_result['id']))
+                                if target_idx is not None:
+                                    results[target_idx] = public_retry
+                                network_error_count = sum(
+                                    1 for item in results if item.get('error_category') == 'network'
+                                )
+                                with verify_tasks_lock:
+                                    task = verify_tasks.get(task_id)
+                                    if task:
+                                        if target_idx is not None and target_idx < len(task['results']):
+                                            task['results'][target_idx] = public_retry
+                                        task['network_error_count'] = network_error_count
+                                        task['recheck_completed'] = recheck_done
+                                        task['updated_at'] = time.time()
+                            if not (stop_event and stop_event.is_set()):
+                                acc = next(recheck_iter, None)
+                                if acc is not None:
+                                    recheck_pending[executor.submit(verify_one_account, acc, probe_imap)] = acc
 
         final_status = 'stopped' if (stop_event and stop_event.is_set() and len(results) < len(accounts)) else 'completed'
         with verify_tasks_lock:
             task = verify_tasks.get(task_id)
             if task:
-                task.update({'status': final_status, 'updated_at': time.time()})
+                task.update({'status': final_status, 'phase': final_status, 'updated_at': time.time()})
     except Exception as exc:
         with verify_tasks_lock:
             task = verify_tasks.get(task_id)

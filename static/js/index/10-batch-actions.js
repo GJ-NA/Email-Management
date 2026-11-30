@@ -17,6 +17,9 @@
             failed: 0,
             skipped: 0,
             networkErrors: 0,
+            phase: '',
+            recheckTotal: 0,
+            recheckCompleted: 0,
             currentEmail: '',
             stopUrl: '',
             stopRequested: false,
@@ -44,7 +47,9 @@
                         ? `${accountBatchProgressState.label || '任务'}失败`
                         : accountBatchProgressState.stopRequested
                             ? '正在停止...'
-                            : `${accountBatchProgressState.label || '处理中'}中`;
+                            : accountBatchProgressState.phase === 'rechecking'
+                                ? `低并发复核网络异常 (${accountBatchProgressState.recheckCompleted}/${accountBatchProgressState.recheckTotal})`
+                                : `${accountBatchProgressState.label || '处理中'}中`;
 
             const statsParts = [];
             if (accountBatchProgressState.kind === 'verify') {
@@ -143,6 +148,9 @@
                 failed: 0,
                 skipped: 0,
                 networkErrors: 0,
+                phase: '',
+                recheckTotal: 0,
+                recheckCompleted: 0,
                 currentEmail: '',
                 stopUrl: '',
                 stopRequested: false,
@@ -207,11 +215,16 @@
                 ['failed', 'failed_count'],
                 ['skipped', 'skipped_count'],
                 ['networkErrors', 'network_error_count'],
+                ['recheckTotal', 'recheck_total'],
+                ['recheckCompleted', 'recheck_completed'],
             ]) {
                 const value = Number(data[sourceKey]);
                 if (Number.isFinite(value) && value >= 0) {
                     accountBatchProgressState[key] = value;
                 }
+            }
+            if (typeof data.phase === 'string') {
+                accountBatchProgressState.phase = data.phase;
             }
             if (data.email) {
                 accountBatchProgressState.currentEmail = String(data.email);
@@ -245,6 +258,9 @@
                 failed: 0,
                 skipped: 0,
                 networkErrors: 0,
+                phase: '',
+                recheckTotal: 0,
+                recheckCompleted: 0,
                 currentEmail: '',
                 stopUrl: '',
                 stopRequested: false,

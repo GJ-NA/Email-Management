@@ -801,6 +801,108 @@ class AuditFixesFrontendContractsTests(unittest.TestCase):
         self.assertIn('async function stopActiveAccountBatchTask()', batch_js)
         self.assertIn('setAccountBatchStopUrl(created.stop_url)', verify_js)
 
+    def test_verify_retries_transient_oauth_and_probe_errors_automatically(self):
+        account = {
+            'id': 301,
+            'email': 'flaky-verify@outlook.com',
+            'client_id': 'cid-flaky',
+            'refresh_token': 'rt-flaky',
+            'account_type': 'outlook',
+            'authorizationtype': 'graph',
+            '_proxy_resolved': True,
+            'proxy_url': '',
+            'fallback_proxy_url_1': '',
+            'fallback_proxy_url_2': '',
+        }
+        oauth_calls = []
+        def flaky_oauth(*args, **kwargs):
+            oauth_calls.append(1)
+            if len(oauth_calls) == 1:
+                return (False, 'Graph 刷新请求异常: Read timed out', '', '')
+            return (True, None, '', 'graph')
+
+        probe_calls = []
+        def flaky_probe(*args, **kwargs):
+            probe_calls.append(1)
+            if len(probe_calls) == 1:
+                return {'success': False, 'error': 'ConnectionResetError: Connection reset by peer'}
+            return {'success': True, 'emails': []}
+
+        with patch.object(email_management, 'VERIFY_TRANSIENT_RETRY_BACKOFF_SECONDS', 0.0), \
+             patch.object(email_management, 'decrypt_data', side_effect=lambda v: v), \
+             patch.object(email_management, 'test_refresh_token', side_effect=flaky_oauth), \
+             patch.object(email_management, 'get_emails_graph', side_effect=flaky_probe):
+            res = email_management.verify_one_account(account, probe_imap=True)
+
+        self.assertEqual(res['verify_status'], 'graph_ok')
+        self.assertEqual(len(oauth_calls), 2, 'Transient OAuth timeout should be retried once')
+        self.assertEqual(len(probe_calls), 2, 'Transient Graph probe reset should be retried once')
+
+    def test_run_verify_task_rechecks_network_failures_and_recovers(self):
+        import threading
+        app = email_management.app
+        with app.app_context():
+            email_management.init_db()
+            db = email_management.get_db()
+            db.execute("DELETE FROM accounts WHERE email IN ('recheck-ok@outlook.com', 'recheck-perm@outlook.com')")
+            id_net = int(db.execute(
+                "INSERT INTO accounts (email, password, client_id, refresh_token, group_id, status, account_type) VALUES ('recheck-ok@outlook.com', '', 'c1', 'r1', 1, 'active', 'outlook')"
+            ).lastrowid)
+            id_perm = int(db.execute(
+                "INSERT INTO accounts (email, password, client_id, refresh_token, group_id, status, account_type) VALUES ('recheck-perm@outlook.com', '', 'c2', 'r2', 1, 'active', 'outlook')"
+            ).lastrowid)
+            db.commit()
+
+        attempts = {id_net: 0, id_perm: 0}
+        def fake_verify(account, probe_imap):
+            aid = int(account['id'])
+            attempts[aid] += 1
+            if aid == id_net:
+                if attempts[aid] == 1:
+                    return {
+                        'id': aid, 'email': account['email'], 'verify_status': 'oauth_failed',
+                        'verify_imap_status': 'not_run', 'error': 'ProxyError: timed out',
+                        'error_category': 'network', 'rotated_refresh_token': '',
+                        'authorizationtype': 'graph', 'latency_ms': 100,
+                    }
+                return {
+                    'id': aid, 'email': account['email'], 'verify_status': 'graph_ok',
+                    'verify_imap_status': 'not_run', 'error': '',
+                    'error_category': '', 'rotated_refresh_token': '',
+                    'authorizationtype': 'graph', 'latency_ms': 90,
+                }
+            return {
+                'id': aid, 'email': account['email'], 'verify_status': 'oauth_failed',
+                'verify_imap_status': 'not_run', 'error': 'AADSTS70000: invalid_grant',
+                'error_category': 'permanent', 'rotated_refresh_token': '',
+                'authorizationtype': 'graph', 'latency_ms': 80,
+            }
+
+        task_id = 'test-recheck-pass2'
+        with email_management.verify_tasks_lock:
+            email_management.verify_tasks[task_id] = {
+                'task_id': task_id, 'status': 'queued', 'total': 2, 'completed': 0,
+                'network_error_count': 0, 'results': [], 'probe_imap': True,
+                'stop_event': threading.Event(), 'stop_requested': False,
+                'created_at': 1e12, 'updated_at': 1e12,
+            }
+        try:
+            with patch.object(email_management, 'VERIFY_NETWORK_RECHECK_COOLDOWN_SECONDS', 0.0), \
+                 patch.object(email_management, 'verify_one_account', side_effect=fake_verify):
+                email_management.run_verify_task(task_id, [id_net, id_perm], probe_imap=True)
+            with email_management.verify_tasks_lock:
+                task = dict(email_management.verify_tasks[task_id])
+            by_id = {r['id']: r for r in task['results']}
+            self.assertEqual(task['status'], 'completed')
+            self.assertEqual(attempts[id_net], 2, 'Network-failed account should be rechecked in Pass 2')
+            self.assertEqual(attempts[id_perm], 1, 'Permanent invalid_grant account must NOT be rechecked')
+            self.assertEqual(by_id[id_net]['verify_status'], 'graph_ok')
+            self.assertEqual(by_id[id_perm]['verify_status'], 'oauth_failed')
+            self.assertEqual(task['network_error_count'], 0)
+        finally:
+            with email_management.verify_tasks_lock:
+                email_management.verify_tasks.pop(task_id, None)
+
 
 if __name__ == '__main__':
     unittest.main()
