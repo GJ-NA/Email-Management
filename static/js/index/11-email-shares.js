@@ -80,7 +80,7 @@
                 <div class="share-result__label">分享链接</div>
                 <div class="share-result__row">
                     <input type="text" class="form-input" readonly value="${escapeHtml(share.share_url || '')}">
-                    <button class="btn btn-secondary" type="button" onclick="copyEmailShareUrl('${escapeHtml(share.share_url || '')}')">复制</button>
+                    <button class="btn btn-secondary" type="button" onclick="copyEmailShareUrl('${escapeJs(share.share_url || '')}')">复制</button>
                 </div>
                 <div class="form-hint">有效期：${escapeHtml(formatEmailShareExpiry(share))}</div>
             `;
@@ -180,7 +180,7 @@
                         <td>
                             <div class="share-url-container">
                                 <input type="text" class="form-input share-url-input" readonly value="${escapeHtml(share.share_url || '')}">
-                                <button class="btn btn-secondary btn-sm-action" type="button" onclick="copyEmailShareUrl('${escapeHtml(share.share_url || '')}')">复制</button>
+                                <button class="btn btn-secondary btn-sm-action" type="button" onclick="copyEmailShareUrl('${escapeJs(share.share_url || '')}')">复制</button>
                             </div>
                         </td>
                         <td style="text-align: right;">

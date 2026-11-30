@@ -898,6 +898,7 @@
                 // 显示渠道筛选、隐藏排序
                 document.getElementById('tempEmailProviderFilter').style.display = 'flex';
                 document.querySelector('.sort-control').style.display = 'none';
+                closeAccountSortMenu();
                 document.getElementById('accountPageSizeContainer').style.display = 'none';
                 syncAccountSearchScopeVisibility();
                 setAccountVerifyStatusFilterVisibility(true);
@@ -1574,7 +1575,7 @@
             let html = visibleTags.map(tag => `
                 <span class="account-status-pill tag" style="--pill-accent: ${escapeHtml(sanitizeColor(tag.color, '#9ca3af'))}">
                     ${escapeHtml(tag.name)}
-                    ${canRemoveTags ? `<span class="tag-delete-btn" onclick="handleRemoveAccountTag(event, ${Number(accountId)}, ${Number(tag.id)}, '${escapeHtml(tag.name)}')">&times;</span>` : ''}
+                    ${canRemoveTags ? `<span class="tag-delete-btn" onclick="handleRemoveAccountTag(event, ${Number(accountId)}, ${Number(tag.id)}, '${escapeJs(tag.name)}')">&times;</span>` : ''}
                 </span>
             `).join('');
 
@@ -1764,14 +1765,23 @@
         const ACCOUNT_SORT_DEFAULT_BY = 'created_at';
         const ACCOUNT_SORT_DEFAULT_ORDERS = {
             created_at: 'desc',
-            email: 'asc'
+            email: 'asc',
+            sort_order: 'asc',
+            group: 'asc',
+            status: 'asc',
+            last_verify_at: 'desc'
+        };
+        const ACCOUNT_SORT_LABELS = {
+            created_at: '创建时间',
+            email: '邮箱名',
+            sort_order: '自定义顺序',
+            group: '分组',
+            status: '账号状态',
+            last_verify_at: '最近验活'
         };
 
         function normalizeAccountSortBy(value) {
             const candidate = String(value || '').trim();
-            if (candidate === 'sort_order') {
-                return ACCOUNT_SORT_DEFAULT_BY;
-            }
             return Object.prototype.hasOwnProperty.call(ACCOUNT_SORT_DEFAULT_ORDERS, candidate)
                 ? candidate
                 : ACCOUNT_SORT_DEFAULT_BY;
@@ -1787,13 +1797,10 @@
         function loadAccountSortPreference() {
             try {
                 const saved = JSON.parse(localStorage.getItem(ACCOUNT_SORT_STORAGE_KEY) || '{}');
-                const savedBy = String(saved?.by || '').trim();
                 const by = normalizeAccountSortBy(saved?.by);
                 return {
                     by,
-                    order: savedBy === 'sort_order'
-                        ? ACCOUNT_SORT_DEFAULT_ORDERS[by]
-                        : normalizeAccountSortOrder(saved?.order, by)
+                    order: normalizeAccountSortOrder(saved?.order, by)
                 };
             } catch (error) {
                 return {
@@ -1814,19 +1821,99 @@
 
         function syncAccountSortButtons() {
             document.querySelectorAll('.sort-btn').forEach(btn => {
-                btn.classList.remove('active');
-                btn.style.backgroundColor = '#ffffff';
-                btn.style.color = '#666';
-                btn.style.borderColor = '#e5e5e5';
+                const isSelected = btn.dataset.sort === currentSortBy;
+                btn.classList.toggle('active', isSelected);
+                btn.classList.toggle('is-selected', isSelected);
+                btn.setAttribute('aria-selected', isSelected ? 'true' : 'false');
             });
 
-            const activeBtn = document.querySelector(`[data-sort="${currentSortBy}"]`);
-            if (activeBtn) {
-                activeBtn.classList.add('active');
-                activeBtn.style.backgroundColor = '#1a1a1a';
-                activeBtn.style.color = '#ffffff';
-                activeBtn.style.borderColor = '#1a1a1a';
+            const label = document.getElementById('accountSortLabel');
+            const direction = document.getElementById('accountSortDirection');
+            const trigger = document.getElementById('accountSortTrigger');
+            const orderToggle = document.getElementById('accountSortOrderToggle');
+            if (label) {
+                label.textContent = ACCOUNT_SORT_LABELS[currentSortBy] || ACCOUNT_SORT_LABELS[ACCOUNT_SORT_DEFAULT_BY];
             }
+            if (direction) {
+                direction.textContent = currentSortOrder === 'asc' ? '↑' : '↓';
+            }
+            if (trigger) {
+                trigger.setAttribute(
+                    'aria-label',
+                    `排序方式：${ACCOUNT_SORT_LABELS[currentSortBy] || ACCOUNT_SORT_LABELS[ACCOUNT_SORT_DEFAULT_BY]}`
+                );
+            }
+            if (orderToggle) {
+                const orderLabel = currentSortOrder === 'asc' ? '升序' : '降序';
+                orderToggle.setAttribute('aria-label', `当前为${orderLabel}，点击切换排序方向`);
+                orderToggle.setAttribute('title', `当前为${orderLabel}，点击切换排序方向`);
+            }
+        }
+
+        function closeAccountSortMenu() {
+            const control = document.getElementById('accountSortControl');
+            const trigger = document.getElementById('accountSortTrigger');
+            control?.classList.remove('open');
+            trigger?.setAttribute('aria-expanded', 'false');
+        }
+
+        function toggleAccountSortMenu(event) {
+            event?.stopPropagation();
+            const control = document.getElementById('accountSortControl');
+            const trigger = document.getElementById('accountSortTrigger');
+            if (!control) return;
+
+            const willOpen = !control.classList.contains('open');
+            closeAccountSortMenu();
+            if (willOpen) {
+                control.classList.add('open');
+                trigger?.setAttribute('aria-expanded', 'true');
+            }
+        }
+
+        function selectAccountSortOption(sortBy, event) {
+            event?.stopPropagation();
+            closeAccountSortMenu();
+            const normalizedSortBy = normalizeAccountSortBy(sortBy);
+            if (currentSortBy === normalizedSortBy) {
+                return;
+            }
+            currentSortBy = normalizedSortBy;
+            currentSortOrder = ACCOUNT_SORT_DEFAULT_ORDERS[normalizedSortBy] || 'asc';
+            applyAccountSortChange();
+        }
+
+        function toggleAccountSortOrder(event) {
+            event?.stopPropagation();
+            currentSortOrder = currentSortOrder === 'asc' ? 'desc' : 'asc';
+            applyAccountSortChange();
+        }
+
+        function applyAccountSortChange() {
+            saveAccountSortPreference();
+            syncAccountSortButtons();
+            invalidateAccountCaches();
+            if (isTempEmailGroup) {
+                if (currentAccountListSource.length) {
+                    renderTempEmailList(currentAccountListSource);
+                }
+                return;
+            }
+            refreshVisibleAccountList(true);
+        }
+
+        function handleGlobalAccountSortClick(event) {
+            if (!event.target.closest('#accountSortControl')) {
+                closeAccountSortMenu();
+            }
+        }
+
+        function initAccountSortMenu() {
+            if (document.body.dataset.accountSortMenuBound !== 'true') {
+                document.addEventListener('click', handleGlobalAccountSortClick);
+                document.body.dataset.accountSortMenuBound = 'true';
+            }
+            syncAccountSortButtons();
         }
 
         const savedAccountSort = loadAccountSortPreference();
@@ -1901,6 +1988,28 @@
             return order === 'asc'
                 ? emailA.localeCompare(emailB)
                 : emailB.localeCompare(emailA);
+        }
+
+        function compareAccountText(a, b, key, order = 'asc') {
+            const valueA = String(a?.[key] || '').toLocaleLowerCase();
+            const valueB = String(b?.[key] || '').toLocaleLowerCase();
+            return order === 'asc'
+                ? valueA.localeCompare(valueB)
+                : valueB.localeCompare(valueA);
+        }
+
+        function compareAccountsByLastVerifyAt(a, b, order = 'desc') {
+            const valueA = Date.parse(a?.last_verify_at || '');
+            const valueB = Date.parse(b?.last_verify_at || '');
+            const hasA = Number.isFinite(valueA);
+            const hasB = Number.isFinite(valueB);
+            if (hasA !== hasB) {
+                return hasA ? -1 : 1;
+            }
+            if (hasA && valueA !== valueB) {
+                return order === 'asc' ? valueA - valueB : valueB - valueA;
+            }
+            return compareAccountsByEmail(a, b, 'asc');
         }
 
         // 排序账号列表
@@ -2078,10 +2187,6 @@
                         return currentSortOrder === 'asc' ? sortA - sortB : sortB - sortA;
                     }
 
-                    const createdCompare = compareAccountsByCreatedAt(a, b, 'desc');
-                    if (createdCompare !== 0) {
-                        return createdCompare;
-                    }
                     return compareAccountsByEmail(a, b, 'asc');
                 }
 
@@ -2091,6 +2196,20 @@
                         return createdCompare;
                     }
                     return compareAccountsByEmail(a, b, 'asc');
+                }
+
+                if (currentSortBy === 'group') {
+                    const groupCompare = compareAccountText(a, b, 'group_name', currentSortOrder);
+                    return groupCompare || compareAccountsByEmail(a, b, 'asc');
+                }
+
+                if (currentSortBy === 'status') {
+                    const statusCompare = compareAccountText(a, b, 'status', currentSortOrder);
+                    return statusCompare || compareAccountsByEmail(a, b, 'asc');
+                }
+
+                if (currentSortBy === 'last_verify_at') {
+                    return compareAccountsByLastVerifyAt(a, b, currentSortOrder);
                 }
 
                 const emailCompare = compareAccountsByEmail(a, b, currentSortOrder);

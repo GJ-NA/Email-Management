@@ -80,6 +80,84 @@ app.config['PERMANENT_SESSION_LIFETIME'] = 60 * 60 * 24 * 180  # 180 天
 # Session Cookie 配置（适用于 HTTPS 代理环境）
 app.config['SESSION_COOKIE_HTTPONLY'] = True
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+app.config['SESSION_COOKIE_SECURE'] = (
+    (os.getenv('SESSION_COOKIE_SECURE') or '').strip().lower() in {'1', 'true', 'yes', 'on'}
+)
+
+
+def is_private_outbound_hosts_blocked() -> bool:
+    return (os.getenv('BLOCK_PRIVATE_OUTBOUND_HOSTS') or '').strip().lower() in {'1', 'true', 'yes', 'on'}
+
+
+def _is_disallowed_outbound_ip(ip_obj) -> bool:
+    return bool(
+        ip_obj.is_private
+        or ip_obj.is_loopback
+        or ip_obj.is_link_local
+        or ip_obj.is_multicast
+        or ip_obj.is_reserved
+        or ip_obj.is_unspecified
+    )
+
+
+def validate_outbound_host(host: str, field_name: str = '主机地址') -> str:
+    candidate = str(host or '').strip()
+    if not candidate or any(ch.isspace() or ord(ch) < 32 for ch in candidate):
+        raise ValueError(f'{field_name}格式无效')
+    if any(bad in candidate for bad in ('@', '/', '\\', '?', '#')):
+        raise ValueError(f'{field_name}包含非法字符')
+    parsed = urlparse(f'https://{candidate}')
+    hostname = (parsed.hostname or '').strip()
+    if (
+        not hostname
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.path not in ('', '/')
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ValueError(f'{field_name}格式无效')
+
+    if is_private_outbound_hosts_blocked():
+        lowered = hostname.lower().rstrip('.')
+        if lowered == 'localhost' or lowered.endswith('.localhost'):
+            raise ValueError(f'{field_name}不允许访问本机或内网地址')
+        try:
+            ip_obj = ipaddress.ip_address(lowered)
+            if _is_disallowed_outbound_ip(ip_obj):
+                raise ValueError(f'{field_name}不允许访问本机或内网地址')
+        except ValueError as exc:
+            if '不允许访问' in str(exc):
+                raise
+            try:
+                addr_infos = socket.getaddrinfo(hostname, None)
+            except OSError:
+                addr_infos = []
+            for info in addr_infos:
+                raw_ip = info[4][0]
+                try:
+                    resolved_ip = ipaddress.ip_address(raw_ip)
+                except ValueError:
+                    continue
+                if _is_disallowed_outbound_ip(resolved_ip):
+                    raise ValueError(f'{field_name}不允许访问本机或内网地址')
+
+    return candidate
+
+
+def validate_outbound_url(
+    url: str,
+    field_name: str = 'URL',
+    allowed_schemes: tuple[str, ...] = ('http', 'https'),
+) -> str:
+    candidate = str(url or '').strip()
+    if not candidate or any(ord(ch) < 32 for ch in candidate):
+        raise ValueError(f'{field_name}格式无效')
+    parsed = urlparse(candidate)
+    if (parsed.scheme or '').lower() not in allowed_schemes or not parsed.netloc or not parsed.hostname:
+        raise ValueError(f'{field_name}必须是有效的 http(s) 地址')
+    validate_outbound_host(parsed.hostname, field_name)
+    return candidate
 
 
 def resolve_log_level(raw: Optional[str] = None) -> int:
@@ -580,9 +658,10 @@ def get_version_status_payload(force_refresh: bool = False) -> Dict[str, Any]:
         if not force_refresh and cached_payload and expires_at > now:
             return dict(cached_payload)
 
-        payload = build_version_status_payload()
+    payload = build_version_status_payload()
+    with VERSION_CHECK_CACHE_LOCK:
         VERSION_CHECK_CACHE['payload'] = payload
-        VERSION_CHECK_CACHE['expires_at'] = now + VERSION_CHECK_CACHE_TTL
+        VERSION_CHECK_CACHE['expires_at'] = time.time() + VERSION_CHECK_CACHE_TTL
         return dict(payload)
 
 IMAP_IDENTITY_FIELDS = {
@@ -1008,11 +1087,28 @@ def rank_imap_listed_mailboxes(folder: str, candidates: List[str], available_fol
 
 # 存储登录失败记录 {ip: {'count': int, 'last_attempt': timestamp, 'locked_until': timestamp}}
 login_attempts = {}
+login_attempts_lock = threading.Lock()
+LOGIN_ATTEMPTS_MAX_ENTRIES = 1000
 
 # 速率限制配置
 MAX_LOGIN_ATTEMPTS = 5  # 最大失败次数
 LOCKOUT_DURATION = 300  # 锁定时长（秒）- 5分钟
 ATTEMPT_WINDOW = 600    # 失败计数窗口（秒）- 10分钟
+
+
+def _prune_login_attempts_locked(current_time: float) -> None:
+    if len(login_attempts) <= LOGIN_ATTEMPTS_MAX_ENTRIES:
+        return
+    expired_ips = [
+        client_ip
+        for client_ip, data in login_attempts.items()
+        if (
+            data.get('locked_until', 0) <= current_time
+            and current_time - data.get('last_attempt', 0) > ATTEMPT_WINDOW
+        )
+    ]
+    for client_ip in expired_ips:
+        login_attempts.pop(client_ip, None)
 
 
 def check_rate_limit(ip: str) -> tuple[bool, Optional[int]]:
@@ -1022,53 +1118,60 @@ def check_rate_limit(ip: str) -> tuple[bool, Optional[int]]:
     """
     current_time = time.time()
 
-    if ip not in login_attempts:
+    with login_attempts_lock:
+        if ip not in login_attempts:
+            return True, None
+
+        attempt_data = login_attempts[ip]
+
+        # 检查是否在锁定期内；锁定期结束后直接清零避免二次立即锁定
+        if 'locked_until' in attempt_data:
+            if current_time < attempt_data['locked_until']:
+                remaining = int(attempt_data['locked_until'] - current_time)
+                return False, max(1, remaining)
+            login_attempts.pop(ip, None)
+            return True, None
+
+        # 检查失败计数是否过期
+        if current_time - attempt_data.get('last_attempt', 0) > ATTEMPT_WINDOW:
+            login_attempts.pop(ip, None)
+            return True, None
+
+        # 检查失败次数
+        if attempt_data.get('count', 0) >= MAX_LOGIN_ATTEMPTS:
+            attempt_data['locked_until'] = current_time + LOCKOUT_DURATION
+            remaining = LOCKOUT_DURATION
+            return False, remaining
+
         return True, None
-
-    attempt_data = login_attempts[ip]
-
-    # 检查是否在锁定期内
-    if 'locked_until' in attempt_data and current_time < attempt_data['locked_until']:
-        remaining = int(attempt_data['locked_until'] - current_time)
-        return False, remaining
-
-    # 检查失败计数是否过期
-    if current_time - attempt_data.get('last_attempt', 0) > ATTEMPT_WINDOW:
-        # 重置计数
-        login_attempts[ip] = {'count': 0, 'last_attempt': current_time}
-        return True, None
-
-    # 检查失败次数
-    if attempt_data.get('count', 0) >= MAX_LOGIN_ATTEMPTS:
-        # 锁定账号
-        attempt_data['locked_until'] = current_time + LOCKOUT_DURATION
-        remaining = LOCKOUT_DURATION
-        return False, remaining
-
-    return True, None
 
 
 def record_login_failure(ip: str):
     """记录登录失败"""
     current_time = time.time()
 
-    if ip not in login_attempts:
-        login_attempts[ip] = {'count': 1, 'last_attempt': current_time}
-    else:
-        attempt_data = login_attempts[ip]
-        # 如果在窗口期内，增加计数
-        if current_time - attempt_data.get('last_attempt', 0) <= ATTEMPT_WINDOW:
-            attempt_data['count'] = attempt_data.get('count', 0) + 1
+    with login_attempts_lock:
+        _prune_login_attempts_locked(current_time)
+        if ip not in login_attempts:
+            login_attempts[ip] = {'count': 1, 'last_attempt': current_time}
         else:
-            # 重置计数
-            attempt_data['count'] = 1
-        attempt_data['last_attempt'] = current_time
+            attempt_data = login_attempts[ip]
+            if 'locked_until' in attempt_data and current_time >= attempt_data['locked_until']:
+                login_attempts[ip] = {'count': 1, 'last_attempt': current_time}
+                return
+            # 如果在窗口期内，增加计数
+            if current_time - attempt_data.get('last_attempt', 0) <= ATTEMPT_WINDOW:
+                attempt_data['count'] = attempt_data.get('count', 0) + 1
+            else:
+                # 重置计数
+                attempt_data['count'] = 1
+            attempt_data['last_attempt'] = current_time
 
 
 def reset_login_attempts(ip: str):
     """重置登录失败记录（登录成功时调用）"""
-    if ip in login_attempts:
-        del login_attempts[ip]
+    with login_attempts_lock:
+        login_attempts.pop(ip, None)
 
 
 # ==================== 密码安全工具 ====================
@@ -1254,8 +1357,9 @@ def get_db():
     """获取数据库连接"""
     db = getattr(g, '_database', None)
     if db is None:
-        db = g._database = sqlite3.connect(DATABASE)
+        db = g._database = sqlite3.connect(DATABASE, timeout=30)
         db.execute('PRAGMA foreign_keys = ON')
+        db.execute('PRAGMA busy_timeout = 30000')
         db.row_factory = sqlite3.Row
     return db
 
@@ -1347,8 +1451,13 @@ def normalize_group_sort_orders_on_startup(cursor) -> None:
 
 def init_db():
     """初始化数据库"""
-    conn = sqlite3.connect(DATABASE)
+    conn = sqlite3.connect(DATABASE, timeout=30)
     conn.execute('PRAGMA foreign_keys = ON')
+    conn.execute('PRAGMA busy_timeout = 30000')
+    try:
+        conn.execute('PRAGMA journal_mode = WAL')
+    except sqlite3.OperationalError:
+        pass
     cursor = conn.cursor()
     
     # 创建设置表
@@ -2025,6 +2134,18 @@ def init_db():
 
     # 归一化分组排序值，临时邮箱固定在最前，其他分组保留已有相对顺序。
     normalize_group_sort_orders_on_startup(cursor)
+
+    # 补齐旧版本已打标签账号的默认自定义排序值，不覆盖用户已有的手动排序值。
+    cursor.execute('''
+        UPDATE accounts
+        SET sort_order = 1
+        WHERE COALESCE(sort_order, 0) = 0
+          AND EXISTS (
+              SELECT 1
+              FROM account_tags
+              WHERE account_tags.account_id = accounts.id
+          )
+    ''')
     
     # 初始化默认设置
     # 检查是否已有密码设置
@@ -2581,14 +2702,15 @@ def migrate_sensitive_data(conn):
         )
 
     # 获取所有账号
-    cursor.execute('SELECT id, password, refresh_token FROM accounts')
+    cursor.execute('SELECT id, password, refresh_token, imap_password FROM accounts')
     accounts = cursor.fetchall()
 
     migrated_count = 0
-    for account_id, password, refresh_token in accounts:
+    for account_id, password, refresh_token, imap_password in accounts:
         needs_update = False
         new_password = password
         new_refresh_token = refresh_token
+        new_imap_password = imap_password
 
         # 检查并加密 password
         if password and not is_encrypted(password):
@@ -2600,13 +2722,18 @@ def migrate_sensitive_data(conn):
             new_refresh_token = encrypt_data(refresh_token)
             needs_update = True
 
+        # 检查并加密 imap_password
+        if imap_password and not is_encrypted(imap_password):
+            new_imap_password = encrypt_data(imap_password)
+            needs_update = True
+
         # 更新数据库
         if needs_update:
             cursor.execute('''
                 UPDATE accounts
-                SET password = ?, refresh_token = ?
+                SET password = ?, refresh_token = ?, imap_password = ?
                 WHERE id = ?
-            ''', (new_password, new_refresh_token, account_id))
+            ''', (new_password, new_refresh_token, new_imap_password, account_id))
             migrated_count += 1
 
     if migrated_count > 0:
@@ -3247,6 +3374,7 @@ def extract_zip_skin_package(zip_path: Path, output_dir: Path) -> None:
 
     with archive:
         total_size = 0
+        total_written = 0
         for info in archive.infolist():
             if zip_entry_is_symlink(info):
                 raise SkinValidationError('zip 包不能包含符号链接')
@@ -3266,7 +3394,14 @@ def extract_zip_skin_package(zip_path: Path, output_dir: Path) -> None:
                 raise SkinValidationError('zip 包包含路径穿越')
             destination.parent.mkdir(parents=True, exist_ok=True)
             with archive.open(info, 'r') as source_file, destination.open('wb') as target_file:
-                shutil.copyfileobj(source_file, target_file)
+                while True:
+                    chunk = source_file.read(65536)
+                    if not chunk:
+                        break
+                    total_written += len(chunk)
+                    if total_written > SKIN_MAX_ZIP_BYTES:
+                        raise SkinValidationError('zip 包内容超过大小限制')
+                    target_file.write(chunk)
 
 
 def install_uploaded_skin_file(uploaded_file) -> Dict[str, Any]:
@@ -3286,13 +3421,24 @@ def install_uploaded_skin_file(uploaded_file) -> Dict[str, Any]:
         return install_skin_from_directory(package_dir, SKIN_SOURCE_UPLOAD)
 
 
+GIT_SKIN_SCP_URL_PATTERN = re.compile(r'^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[A-Za-z0-9._/@-]+$')
+
+
 def normalize_git_skin_url(value: str) -> str:
     git_url = str(value or '').strip()
     if not git_url:
         raise SkinValidationError('请输入 Git 仓库地址')
     if len(git_url) > 1000 or git_url.startswith('-') or '\n' in git_url or '\r' in git_url:
         raise SkinValidationError('Git 仓库地址无效')
-    return git_url
+    parsed = urlparse(git_url)
+    scheme = (parsed.scheme or '').lower()
+    if scheme in {'http', 'https', 'ssh', 'git'}:
+        if not parsed.netloc:
+            raise SkinValidationError('Git 仓库地址无效')
+        return git_url
+    if GIT_SKIN_SCP_URL_PATTERN.fullmatch(git_url):
+        return git_url
+    raise SkinValidationError('仅支持 https://、http://、ssh://、git:// 或 git@host:path 格式的 Git 仓库地址')
 
 
 def normalize_git_skin_ref(value: str) -> str:
@@ -3313,7 +3459,7 @@ def install_git_skin_package(git_url: str, git_ref: str = '', expected_skin_id: 
         command = ['git', 'clone', '--depth', '1']
         if normalized_ref:
             command.extend(['--branch', normalized_ref])
-        command.extend([normalized_url, str(repo_dir)])
+        command.extend(['--', normalized_url, str(repo_dir)])
         result = subprocess.run(
             command,
             capture_output=True,

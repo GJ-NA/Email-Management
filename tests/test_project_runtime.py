@@ -127,6 +127,77 @@ class ProjectRuntimeTests(unittest.TestCase):
             )
             db.commit()
 
+    def test_account_list_supports_additional_sort_fields(self):
+        alpha_group_id = self._create_group('Alpha')
+        zulu_group_id = self._create_group('Zulu')
+        alpha_account_id = self._insert_account('zulu@example.com', group_id=alpha_group_id)
+        zulu_account_id = self._insert_account('alpha@example.com', group_id=zulu_group_id, status='inactive')
+        with self.app.app_context():
+            db = email_management.get_db()
+            db.execute(
+                'UPDATE accounts SET last_verify_at = ? WHERE id = ?',
+                ('2026-01-01 10:00:00', alpha_account_id),
+            )
+            db.execute(
+                'UPDATE accounts SET last_verify_at = ? WHERE id = ?',
+                ('2026-02-01 10:00:00', zulu_account_id),
+            )
+            db.commit()
+
+        for sort_by in ('sort_order', 'group', 'status', 'last_verify_at'):
+            response = self.client.get(f'/api/accounts?sort_by={sort_by}&sort_order=asc')
+            self.assertEqual(response.status_code, 200, sort_by)
+            self.assertTrue(response.get_json()['success'], sort_by)
+
+        grouped = self.client.get('/api/accounts?sort_by=group&sort_order=asc').get_json()['accounts']
+        self.assertEqual([account['id'] for account in grouped], [alpha_account_id, zulu_account_id])
+        status_sorted = self.client.get('/api/accounts?sort_by=status&sort_order=asc').get_json()['accounts']
+        self.assertEqual([account['id'] for account in status_sorted], [alpha_account_id, zulu_account_id])
+        verified = self.client.get('/api/accounts?sort_by=last_verify_at&sort_order=desc').get_json()['accounts']
+        self.assertEqual([account['id'] for account in verified], [zulu_account_id, alpha_account_id])
+
+    def test_custom_sort_uses_email_name_for_ties_and_unassigned_accounts(self):
+        positive_zulu_id = self._insert_account('zulu@example.com')
+        positive_alpha_id = self._insert_account('alpha@example.com')
+        unassigned_zulu_id = self._insert_account('unassigned-zulu@example.com')
+        unassigned_alpha_id = self._insert_account('unassigned-alpha@example.com')
+
+        with self.app.app_context():
+            db = email_management.get_db()
+            db.execute(
+                'UPDATE accounts SET sort_order = 5, created_at = ? WHERE id = ?',
+                ('2026-01-01 00:00:00', positive_zulu_id),
+            )
+            db.execute(
+                'UPDATE accounts SET sort_order = 5, created_at = ? WHERE id = ?',
+                ('2026-02-01 00:00:00', positive_alpha_id),
+            )
+            db.execute(
+                'UPDATE accounts SET sort_order = NULL, created_at = ? WHERE id = ?',
+                ('2026-01-01 00:00:00', unassigned_zulu_id),
+            )
+            db.execute(
+                'UPDATE accounts SET sort_order = 0, created_at = ? WHERE id = ?',
+                ('2026-02-01 00:00:00', unassigned_alpha_id),
+            )
+            db.commit()
+
+        ascending = self.client.get(
+            '/api/accounts?sort_by=sort_order&sort_order=asc'
+        ).get_json()['accounts']
+        self.assertEqual(
+            [account['id'] for account in ascending],
+            [positive_alpha_id, positive_zulu_id, unassigned_alpha_id, unassigned_zulu_id],
+        )
+
+        descending = self.client.get(
+            '/api/accounts?sort_by=sort_order&sort_order=desc'
+        ).get_json()['accounts']
+        self.assertEqual(
+            [account['id'] for account in descending],
+            [positive_alpha_id, positive_zulu_id, unassigned_alpha_id, unassigned_zulu_id],
+        )
+
     def _set_account_remark(self, account_id: int, remark: str):
         with self.app.app_context():
             db = email_management.get_db()
@@ -365,6 +436,35 @@ class ProjectRuntimeTests(unittest.TestCase):
         self.assertEqual(status_by_id[first_account_id], 'success')
         self.assertEqual(status_by_id[second_account_id], 'success')
         self.assertEqual(status_by_id[inactive_account_id], 'never')
+
+    def test_refresh_status_list_filters_by_group_and_status(self):
+        target_group_id = self._create_group('刷新目标分组')
+        target_account_id = self._insert_account('refresh-target@example.com', group_id=target_group_id)
+        other_account_id = self._insert_account('refresh-other@example.com', group_id=1)
+
+        with self.app.app_context():
+            db = email_management.get_db()
+            db.execute(
+                "UPDATE accounts SET last_refresh_status = 'failed' WHERE id = ?",
+                (target_account_id,),
+            )
+            db.execute(
+                "UPDATE accounts SET last_refresh_status = 'success' WHERE id = ?",
+                (other_account_id,),
+            )
+            db.commit()
+
+        response = self.client.get(
+            f'/api/accounts/refresh-status-list?group_id={target_group_id}&status=failed'
+        )
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertTrue(payload['success'])
+        self.assertEqual(payload['total'], 1)
+        self.assertEqual([item['id'] for item in payload['items']], [target_account_id])
+
+        invalid_response = self.client.get('/api/accounts/refresh-status-list?group_id=invalid')
+        self.assertEqual(invalid_response.status_code, 400)
 
     def test_raw_email_endpoint_returns_graph_mime_source_as_text(self):
         account_id = self._insert_account('raw-graph@example.com')
@@ -820,6 +920,33 @@ class ProjectRuntimeTests(unittest.TestCase):
 
         self.assertIn('sort_order', columns)
 
+    def test_init_db_backfills_custom_sort_for_existing_tagged_accounts(self):
+        tag_id = self._create_tag('旧数据排序标签')
+        unassigned_id = self._insert_account('legacy-tagged-unassigned@example.com')
+        zero_id = self._insert_account('legacy-tagged-zero@example.com')
+        manual_id = self._insert_account('legacy-tagged-manual@example.com')
+        untagged_id = self._insert_account('legacy-untagged@example.com')
+        self._tag_account(unassigned_id, tag_id)
+        self._tag_account(zero_id, tag_id)
+        self._tag_account(manual_id, tag_id)
+
+        with self.app.app_context():
+            db = email_management.get_db()
+            db.execute('UPDATE accounts SET sort_order = 0 WHERE id = ?', (zero_id,))
+            db.execute('UPDATE accounts SET sort_order = 7 WHERE id = ?', (manual_id,))
+            db.commit()
+            email_management.init_db()
+            rows = db.execute(
+                'SELECT id, sort_order FROM accounts WHERE id IN (?, ?, ?, ?)',
+                (unassigned_id, zero_id, manual_id, untagged_id)
+            ).fetchall()
+
+        sort_by_id = {row['id']: row['sort_order'] for row in rows}
+        self.assertEqual(sort_by_id[unassigned_id], 1)
+        self.assertEqual(sort_by_id[zero_id], 1)
+        self.assertEqual(sort_by_id[manual_id], 7)
+        self.assertEqual(sort_by_id[untagged_id], 0)
+
     def test_init_db_creates_retained_normal_mail_schema(self):
         expected_columns = {
             'account_id',
@@ -1082,6 +1209,162 @@ class ProjectRuntimeTests(unittest.TestCase):
         self.assertIsNotNone(row)
         self.assertIsNone(row['sort_order'])
 
+    def test_account_tag_changes_sync_custom_sort_order(self):
+        account_id = self._insert_account('tag-sort@example.com')
+        manual_account_id = self._insert_account('manual-tag-sort@example.com')
+        first_tag_id = self._create_tag('排序标签一')
+        second_tag_id = self._create_tag('排序标签二')
+
+        with self.app.app_context():
+            db = email_management.get_db()
+            db.execute('UPDATE accounts SET sort_order = 9 WHERE id = ?', (manual_account_id,))
+            db.commit()
+
+        add_response = self.client.post('/api/accounts/tags', json={
+            'account_ids': [account_id, manual_account_id],
+            'tag_id': first_tag_id,
+            'action': 'add',
+        })
+        self.assertTrue(add_response.get_json()['success'])
+
+        add_second_response = self.client.post('/api/accounts/tags', json={
+            'account_ids': [account_id, manual_account_id],
+            'tag_id': second_tag_id,
+            'action': 'add',
+        })
+        self.assertTrue(add_second_response.get_json()['success'])
+
+        remove_one_response = self.client.post('/api/accounts/tags', json={
+            'account_ids': [account_id, manual_account_id],
+            'tag_id': first_tag_id,
+            'action': 'remove',
+        })
+        self.assertTrue(remove_one_response.get_json()['success'])
+
+        with self.app.app_context():
+            db = email_management.get_db()
+            remaining_sort = db.execute(
+                'SELECT sort_order FROM accounts WHERE id = ?',
+                (account_id,)
+            ).fetchone()['sort_order']
+            manual_remaining_sort = db.execute(
+                'SELECT sort_order FROM accounts WHERE id = ?',
+                (manual_account_id,)
+            ).fetchone()['sort_order']
+
+        self.assertEqual(remaining_sort, 1)
+        self.assertEqual(manual_remaining_sort, 9)
+
+        remove_last_response = self.client.post('/api/accounts/tags', json={
+            'account_ids': [account_id, manual_account_id],
+            'tag_id': second_tag_id,
+            'action': 'remove',
+        })
+        self.assertTrue(remove_last_response.get_json()['success'])
+
+        with self.app.app_context():
+            db = email_management.get_db()
+            cleared_sort = db.execute(
+                'SELECT sort_order FROM accounts WHERE id = ?',
+                (account_id,)
+            ).fetchone()['sort_order']
+            manual_cleared_sort = db.execute(
+                'SELECT sort_order FROM accounts WHERE id = ?',
+                (manual_account_id,)
+            ).fetchone()['sort_order']
+
+        self.assertEqual(cleared_sort, 0)
+        self.assertEqual(manual_cleared_sort, 9)
+
+    def test_account_edit_tag_changes_sync_sort_order_without_overriding_manual_change(self):
+        account_id = self._insert_account('edit-tag-sort@example.com')
+        tag_id = self._create_tag('编辑排序标签')
+        account_url = f'/api/accounts/{account_id}'
+        account_data = {
+            'email': 'edit-tag-sort@example.com',
+            'password': '',
+            'client_id': 'client-id',
+            'refresh_token': 'refresh-token',
+            'account_type': 'outlook',
+            'provider': 'outlook',
+            'group_id': 1,
+            'remark': '',
+            'aliases': [],
+            'status': 'active',
+            'forward_enabled': False,
+            'sort_order': 0,
+        }
+
+        add_response = self.client.put(
+            account_url,
+            json={**account_data, 'tag_ids': [tag_id]},
+        )
+        self.assertEqual(add_response.status_code, 200)
+        self.assertTrue(add_response.get_json()['success'])
+
+        with self.app.app_context():
+            db = email_management.get_db()
+            tagged_sort = db.execute(
+                'SELECT sort_order FROM accounts WHERE id = ?',
+                (account_id,)
+            ).fetchone()['sort_order']
+
+        self.assertEqual(tagged_sort, 1)
+
+        manual_sort_response = self.client.put(
+            account_url,
+            json={**account_data, 'sort_order': 7, 'tag_ids': [tag_id]},
+        )
+        self.assertEqual(manual_sort_response.status_code, 200)
+        self.assertTrue(manual_sort_response.get_json()['success'])
+
+        with self.app.app_context():
+            db = email_management.get_db()
+            manual_sort = db.execute(
+                'SELECT sort_order FROM accounts WHERE id = ?',
+                (account_id,)
+            ).fetchone()['sort_order']
+
+        self.assertEqual(manual_sort, 7)
+
+        # Removing all tags preserves manual sort_order >= 2
+        remove_response = self.client.put(
+            account_url,
+            json={**account_data, 'sort_order': 7, 'tag_ids': []},
+        )
+        self.assertEqual(remove_response.status_code, 200)
+        self.assertTrue(remove_response.get_json()['success'])
+
+        with self.app.app_context():
+            db = email_management.get_db()
+            preserved_sort = db.execute(
+                'SELECT sort_order FROM accounts WHERE id = ?',
+                (account_id,)
+            ).fetchone()['sort_order']
+
+        self.assertEqual(preserved_sort, 7)
+
+        # Resetting back to auto range (1) with tag and then removing tag syncs to 0
+        retag_response = self.client.put(
+            account_url,
+            json={**account_data, 'sort_order': 1, 'tag_ids': [tag_id]},
+        )
+        self.assertEqual(retag_response.status_code, 200)
+        clear_auto_response = self.client.put(
+            account_url,
+            json={**account_data, 'sort_order': 1, 'tag_ids': []},
+        )
+        self.assertEqual(clear_auto_response.status_code, 200)
+
+        with self.app.app_context():
+            db = email_management.get_db()
+            cleared_sort = db.execute(
+                'SELECT sort_order FROM accounts WHERE id = ?',
+                (account_id,)
+            ).fetchone()['sort_order']
+
+        self.assertEqual(cleared_sort, 0)
+
     def test_accounts_api_import_applies_shared_metadata_to_new_accounts(self):
         existing_id = self._insert_account('metadata-existing@example.com')
         with self.app.app_context():
@@ -1117,7 +1400,7 @@ class ProjectRuntimeTests(unittest.TestCase):
             db = email_management.get_db()
             rows = db.execute(
                 '''
-                SELECT id, email, remark, status
+                SELECT id, email, remark, status, sort_order
                 FROM accounts
                 WHERE email IN (?, ?, ?)
                 ORDER BY email
@@ -1144,8 +1427,10 @@ class ProjectRuntimeTests(unittest.TestCase):
         self.assertEqual(account_rows['metadata-existing@example.com']['status'], 'active')
         self.assertEqual(account_rows['metadata-new-a@example.com']['remark'], '统一导入备注')
         self.assertEqual(account_rows['metadata-new-a@example.com']['status'], 'inactive')
+        self.assertEqual(account_rows['metadata-new-a@example.com']['sort_order'], 1)
         self.assertEqual(account_rows['metadata-new-b@example.com']['remark'], '统一导入备注')
         self.assertEqual(account_rows['metadata-new-b@example.com']['status'], 'inactive')
+        self.assertEqual(account_rows['metadata-new-b@example.com']['sort_order'], 1)
         self.assertEqual(
             {row['account_id'] for row in tagged_rows},
             {
@@ -2170,6 +2455,49 @@ class FrontendAccountSearchScopeTests(unittest.TestCase):
         self.assertIn('saveAccountSearchQueryPreference(event.target.value);', core_js)
 
 
+class FrontendAccountBatchSelectionControlsTests(unittest.TestCase):
+    def test_select_all_and_clear_controls_live_in_batch_popover(self):
+        layout_html = pathlib.Path(
+            ROOT_DIR,
+            'templates',
+            'partials',
+            'index',
+            'layout.html',
+        ).read_text(encoding='utf-8')
+        filter_start = layout_html.index('id="accountFilterPopover"')
+        batch_start = layout_html.index('id="accountBatchPopover"')
+        filter_popover = layout_html[filter_start:batch_start]
+        batch_popover = layout_html[batch_start:]
+
+        self.assertNotIn('id="accountSelectAllBtn"', filter_popover)
+        self.assertNotIn('id="accountClearSelectionBtn"', filter_popover)
+        self.assertIn('id="accountSelectAllBtn"', batch_popover)
+        self.assertIn('onclick="toggleSelectAllAccounts()"', batch_popover)
+        self.assertIn('id="accountClearSelectionBtn"', batch_popover)
+        self.assertIn('onclick="clearAccountSelection()"', batch_popover)
+        self.assertIn('id="accountBatchSelectedSummary"', batch_popover)
+
+    def test_batch_refresh_and_verify_report_live_progress(self):
+        layout_html = pathlib.Path(
+            ROOT_DIR,
+            'templates',
+            'partials',
+            'index',
+            'layout.html',
+        ).read_text(encoding='utf-8')
+        batch_js = pathlib.Path(ROOT_DIR, 'static', 'js', 'index', '10-batch-actions.js').read_text(encoding='utf-8')
+        verify_js = pathlib.Path(ROOT_DIR, 'static', 'js', 'index', '13-verify.js').read_text(encoding='utf-8')
+
+        self.assertIn('id="accountBatchStatusProgress"', layout_html)
+        self.assertIn('id="accountBatchProgressBar"', layout_html)
+        self.assertIn("fetch('/api/accounts/refresh-selected-stream'", batch_js)
+        self.assertIn('runSelectedAccountRefreshProgress(data.stream_url)', batch_js)
+        self.assertIn("startAccountBatchProgress('refresh'", batch_js)
+        self.assertIn("startAccountBatchProgress('verify'", verify_js)
+        self.assertIn('updateAccountBatchProgress({', verify_js)
+        self.assertIn("finishAccountBatchProgress('error'", verify_js)
+
+
 class FrontendAccountListPreferenceTests(unittest.TestCase):
     def test_account_sort_preference_is_loaded_saved_and_synced(self):
         groups_js = pathlib.Path(ROOT_DIR, 'static', 'js', 'index', '02-groups.js').read_text(encoding='utf-8')
@@ -2186,6 +2514,27 @@ class FrontendAccountListPreferenceTests(unittest.TestCase):
 
         self.assertIn('saveAccountSortPreference();', sort_source)
         self.assertIn('syncAccountSortButtons();', sort_source)
+
+    def test_account_sort_options_are_supported_by_list_api_and_ui(self):
+        layout_html = pathlib.Path(ROOT_DIR, 'templates', 'partials', 'index', 'layout.html').read_text(encoding='utf-8')
+        self.assertIn('id="accountSortControl"', layout_html)
+        self.assertIn('id="accountSortTrigger"', layout_html)
+        self.assertIn('id="accountSortMenu"', layout_html)
+        self.assertIn('id="accountSortOrderToggle"', layout_html)
+        self.assertIn("onclick=\"toggleAccountSortMenu(event)\"", layout_html)
+        self.assertIn("onclick=\"selectAccountSortOption('created_at', event)\"", layout_html)
+        self.assertIn('onclick="toggleAccountSortOrder(event)"', layout_html)
+        for sort_by in ('sort_order', 'group', 'status', 'last_verify_at'):
+            self.assertIn(f'data-sort="{sort_by}"', layout_html)
+        groups_js = pathlib.Path(ROOT_DIR, 'static', 'js', 'index', '02-groups.js').read_text(encoding='utf-8')
+        self.assertIn('function initAccountSortMenu()', groups_js)
+        self.assertIn('function toggleAccountSortMenu(event)', groups_js)
+        self.assertIn('function selectAccountSortOption(sortBy, event)', groups_js)
+        self.assertIn('function toggleAccountSortOrder(event)', groups_js)
+        self.assertIn('function applyAccountSortChange()', groups_js)
+        self.assertIn('initAccountSortMenu();', pathlib.Path(ROOT_DIR, 'static', 'js', 'index', '01-core.js').read_text(encoding='utf-8'))
+        for sort_by in ('sort_order', 'group', 'status', 'last_verify_at'):
+            self.assertIn(f'{sort_by}:', groups_js)
 
     def test_account_tag_filter_preference_is_loaded_pruned_and_saved(self):
         groups_js = pathlib.Path(ROOT_DIR, 'static', 'js', 'index', '02-groups.js').read_text(encoding='utf-8')
@@ -2584,6 +2933,10 @@ class FrontendTimezoneBootstrapTests(unittest.TestCase):
         self.assertIn('const savedAccountSort = loadAccountSortPreference();', groups_js)
         self.assertIn("currentSortBy === 'sort_order'", groups_js)
         self.assertIn("currentSortBy === 'created_at'", groups_js)
+        sort_order_start = groups_js.index("if (currentSortBy === 'sort_order')", groups_js.index('function applyFiltersAndSort'))
+        sort_order_end = groups_js.index("if (currentSortBy === 'created_at')", sort_order_start)
+        self.assertIn("return compareAccountsByEmail(a, b, 'asc');", groups_js[sort_order_start:sort_order_end])
+        self.assertNotIn('compareAccountsByCreatedAt', groups_js[sort_order_start:sort_order_end])
         self.assertNotIn("currentSortBy === 'refresh_time'", groups_js)
         self.assertIn('shouldShowAccountCreatedAt()', groups_js)
         self.assertIn('shouldShowAccountSortOrder()', groups_js)
@@ -2711,6 +3064,7 @@ class FrontendTimezoneBootstrapTests(unittest.TestCase):
         modal_css = pathlib.Path(ROOT_DIR, 'static', 'css', 'index', '06-modals-toast.css').read_text(encoding='utf-8')
 
         self.assertIn('id="refreshSearchInput"', settings_html)
+        self.assertIn('id="refreshGroupFilter"', settings_html)
         self.assertIn('id="refreshAccountList"', settings_html)
         self.assertIn('id="stopRefreshBtn"', settings_html)
         self.assertIn('id="refreshLogsList"', settings_html)
@@ -2767,6 +3121,13 @@ class FrontendTimezoneBootstrapTests(unittest.TestCase):
         self.assertIn('class="refresh-account-select-checkbox"', refresh_js)
         self.assertIn("class=\"refresh-account-row ${rowClassNames.join(' ')}\"", refresh_js)
         self.assertIn("function setRefreshStatusFilter(status, triggerEl = null)", refresh_js)
+        self.assertIn("function setRefreshGroupFilter(groupId)", refresh_js)
+        self.assertIn("async function loadRefreshGroupFilterOptions()", refresh_js)
+        self.assertIn("params.set('group_id', refreshModalState.groupId)", refresh_js)
+        self.assertIn("function startRefreshRuntimeLogSession(summary, title, detail)", refresh_js)
+        self.assertIn("startRefreshRuntimeLogSession(", batch_js)
+        self.assertIn("appendRefreshRuntimeLog(", batch_js)
+        self.assertIn("data.type === 'account_result'", batch_js)
         self.assertIn("async function openRefreshModalWithStatus(status = 'all')", refresh_js)
         self.assertIn("function withAccountBatchSelectionContext(context, callback)", batch_js)
         self.assertIn("function getMainAccountBatchSelectionContext()", batch_js)

@@ -786,6 +786,12 @@
                             <input type="search" class="form-input" id="refreshSearchInput"
                                 placeholder="搜索邮箱、备注或分组" oninput="handleRefreshSearchInput(this.value)">
                         </div>
+                        <div class="refresh-toolbar__group">
+                            <select class="form-select" id="refreshGroupFilter" aria-label="按分组筛选邮箱"
+                                onchange="setRefreshGroupFilter(this.value)">
+                                <option value="all">所有分组</option>
+                            </select>
+                        </div>
                         <div class="refresh-toolbar__filters">
                             <button type="button" class="refresh-filter-chip is-active" data-status="all"
                                 onclick="setRefreshStatusFilter('all', this)">

@@ -1,6 +1,7 @@
 (function () {
   const REQUEST_TIMEOUT_MS = 15000;
   let cachedCsrfToken = '';
+  let cachedSessionServerUrl = '';
 
   function trimUrl(serverUrl) {
     return String(serverUrl || '').trim().replace(/\/+$/, '');
@@ -111,26 +112,6 @@
     return message.includes('404 not found') || message.includes('not found on the server');
   }
 
-  function waitForTabComplete(tabId, timeoutMs = 15000) {
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        chrome.tabs.onUpdated.removeListener(onUpdated);
-        reject(new Error('登录页加载超时'));
-      }, timeoutMs);
-
-      function onUpdated(updatedTabId, changeInfo) {
-        if (updatedTabId !== tabId || changeInfo.status !== 'complete') {
-          return;
-        }
-        clearTimeout(timer);
-        chrome.tabs.onUpdated.removeListener(onUpdated);
-        resolve();
-      }
-
-      chrome.tabs.onUpdated.addListener(onUpdated);
-    });
-  }
-
   async function loginForLaunch(config, nextPath = '/') {
     const serverUrl = trimUrl(config.serverUrl);
     const password = String(config.password || '');
@@ -190,16 +171,9 @@
   }
 
   async function openConsole(config, nextPath = '/') {
-    try {
-      const result = await loginForLaunch(config, nextPath);
-      await chrome.tabs.create({ url: result.launchUrl });
-      return result;
-    } catch (error) {
-      if (!isMissingExtensionLogin(error)) {
-        throw error;
-      }
-      return openConsoleWithLoginPage(config, nextPath);
-    }
+    const targetUrl = await getEmbeddedConsoleUrl(config, nextPath);
+    window.open(targetUrl, '_blank', 'noopener,noreferrer');
+    return { launchUrl: targetUrl };
   }
 
   async function getEmbeddedConsoleUrl(config, nextPath = '/') {
@@ -216,65 +190,6 @@
     }
   }
 
-  async function openConsoleWithLoginPage(config, nextPath = '/') {
-    const serverUrl = trimUrl(config.serverUrl);
-    const password = String(config.password || '');
-    if (!serverUrl || !password) {
-      throw new Error('请先填写服务地址和登录密码');
-    }
-
-    const granted = await ensureHostPermission(serverUrl);
-    if (!granted) {
-      throw new Error('需要允许访问服务地址后才能继续');
-    }
-
-    const tab = await chrome.tabs.create({ url: `${serverUrl}/login`, active: true });
-    if (!tab || !tab.id) {
-      throw new Error('无法打开登录页');
-    }
-
-    await waitForTabComplete(tab.id);
-    const results = await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      args: [password, nextPath || '/'],
-      func: async (loginPassword, targetPath) => {
-        function showLoginError(message) {
-          const errorMessage = document.getElementById('errorMessage');
-          if (errorMessage) {
-            errorMessage.textContent = message;
-            errorMessage.classList.add('show');
-          }
-        }
-
-        try {
-          const response = await fetch('/login', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ password: loginPassword }),
-          });
-          const data = await response.json();
-          if (!data || data.success !== true) {
-            const message = (data && (data.error || data.message)) || '登录失败';
-            showLoginError(message);
-            return { success: false, error: message };
-          }
-          window.location.href = targetPath || '/';
-          return { success: true };
-        } catch (err) {
-          const message = (err && err.message) || '登录失败';
-          showLoginError(message);
-          return { success: false, error: message };
-        }
-      },
-    });
-
-    const result = results && results[0] ? results[0].result : null;
-    if (!result || result.success !== true) {
-      throw new Error((result && result.error) || '登录失败');
-    }
-    return { fallback: 'login-page' };
-  }
-
   async function getCsrfToken(config) {
     const serverUrl = trimUrl(config.serverUrl);
     const payload = await fetchJson(`${serverUrl}/api/csrf-token`, {
@@ -284,7 +199,7 @@
     return cachedCsrfToken;
   }
 
-  async function ensureSession(config) {
+  async function ensureSession(config, { force = false } = {}) {
     const serverUrl = trimUrl(config.serverUrl);
     if (!serverUrl) {
       throw new Error('请先填写服务地址');
@@ -295,80 +210,119 @@
       throw new Error('需要允许访问服务地址后才能继续');
     }
 
+    if (!force && cachedSessionServerUrl === serverUrl && cachedCsrfToken) {
+      return true;
+    }
+
     try {
       await getCsrfToken(config);
+      cachedSessionServerUrl = serverUrl;
       return true;
     } catch {
       cachedCsrfToken = '';
+      cachedSessionServerUrl = '';
     }
 
     try {
       const launch = await loginForLaunch(config, '/');
       await fetchRaw(launch.launchUrl, { method: 'GET' });
       await getCsrfToken(config);
+      cachedSessionServerUrl = serverUrl;
       return true;
     } catch (error) {
       if (!isMissingExtensionLogin(error)) {
         cachedCsrfToken = '';
+        cachedSessionServerUrl = '';
       }
     }
 
     await loginWithPasswordSession(config);
     await getCsrfToken(config);
+    cachedSessionServerUrl = serverUrl;
     return true;
+  }
+
+  function isSessionOrCsrfError(error) {
+    if (!error) return false;
+    if (error.status === 401) return true;
+    if (error.status === 400 && error.payload && error.payload.csrf_error) return true;
+    return false;
   }
 
   async function apiRequest(config, path, options = {}) {
     const serverUrl = trimUrl(config.serverUrl);
     const method = String(options.method || 'GET').toUpperCase();
-    const headers = { ...(options.headers || {}) };
+    const baseHeaders = { ...(options.headers || {}) };
     let body = options.body;
 
     if (body && typeof body !== 'string') {
-      headers['Content-Type'] = 'application/json';
+      baseHeaders['Content-Type'] = 'application/json';
       body = JSON.stringify(body);
     }
 
-    await ensureSession(config);
-
-    if (method !== 'GET' && method !== 'HEAD') {
-      if (cachedCsrfToken) {
+    const normalizedPath = String(path || '').startsWith('/') ? path : `/${path}`;
+    const execute = async (forceRefreshSession) => {
+      await ensureSession(config, { force: forceRefreshSession });
+      const headers = { ...baseHeaders };
+      if (method !== 'GET' && method !== 'HEAD' && cachedCsrfToken) {
         headers['X-CSRFToken'] = cachedCsrfToken;
       }
-    }
+      return fetchJson(`${serverUrl}${normalizedPath}`, {
+        method,
+        headers,
+        body,
+        timeoutMs: options.timeoutMs,
+      });
+    };
 
-    const normalizedPath = String(path || '').startsWith('/') ? path : `/${path}`;
-    return fetchJson(`${serverUrl}${normalizedPath}`, {
-      method,
-      headers,
-      body,
-      timeoutMs: options.timeoutMs,
-    });
+    try {
+      return await execute(false);
+    } catch (error) {
+      if (isSessionOrCsrfError(error)) {
+        cachedCsrfToken = '';
+        cachedSessionServerUrl = '';
+        return execute(true);
+      }
+      throw error;
+    }
   }
 
   async function apiTextRequest(config, path, options = {}) {
     const serverUrl = trimUrl(config.serverUrl);
     const method = String(options.method || 'GET').toUpperCase();
-    const headers = { ...(options.headers || {}) };
+    const baseHeaders = { ...(options.headers || {}) };
     let body = options.body;
 
     if (body && typeof body !== 'string') {
-      headers['Content-Type'] = 'application/json';
+      baseHeaders['Content-Type'] = 'application/json';
       body = JSON.stringify(body);
     }
 
-    await ensureSession(config);
-    if (method !== 'GET' && method !== 'HEAD' && cachedCsrfToken) {
-      headers['X-CSRFToken'] = cachedCsrfToken;
-    }
-
     const normalizedPath = String(path || '').startsWith('/') ? path : `/${path}`;
-    return fetchText(`${serverUrl}${normalizedPath}`, {
-      method,
-      headers,
-      body,
-      timeoutMs: options.timeoutMs,
-    });
+    const execute = async (forceRefreshSession) => {
+      await ensureSession(config, { force: forceRefreshSession });
+      const headers = { ...baseHeaders };
+      if (method !== 'GET' && method !== 'HEAD' && cachedCsrfToken) {
+        headers['X-CSRFToken'] = cachedCsrfToken;
+      }
+      return fetchText(`${serverUrl}${normalizedPath}`, {
+        method,
+        headers,
+        body,
+        timeoutMs: options.timeoutMs,
+      });
+    };
+
+    try {
+      return await execute(false);
+    } catch (error) {
+      if (isSessionOrCsrfError(error)) {
+        cachedCsrfToken = '';
+        cachedSessionServerUrl = '';
+        return execute(true);
+      }
+      throw error;
+    }
   }
 
   async function apiStreamRequest(config, path, onEvent, options = {}) {
@@ -459,7 +413,6 @@
     loginForLaunch,
     loginWithPasswordSession,
     openConsole,
-    openConsoleWithLoginPage,
     getEmbeddedConsoleUrl,
     getCsrfToken,
     ensureSession,

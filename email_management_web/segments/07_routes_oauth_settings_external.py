@@ -580,9 +580,9 @@ def api_validate_cron():
 def api_get_settings():
     """获取所有设置"""
     settings = get_all_settings()
-    # 隐藏密码的部分字符
+    # 隐藏密码的部分字符，不返回原始 bcrypt 哈希
     if 'login_password' in settings:
-        pwd = settings['login_password']
+        pwd = settings.pop('login_password')
         if len(pwd) > 2:
             settings['login_password_masked'] = pwd[0] + '*' * (len(pwd) - 2) + pwd[-1]
         else:
@@ -1197,6 +1197,22 @@ def api_update_settings():
         return jsonify({'success': False, 'error': '；'.join(errors)})
 
     if updated:
+        scheduler_setting_keys = {
+            'refresh_interval_days',
+            'refresh_cron',
+            'use_cron_schedule',
+            'enable_scheduled_refresh',
+            'app_timezone',
+            'forwarding_enabled',
+            'forward_check_interval_minutes',
+            'forward_check_interval_seconds',
+            'webdav_backup_enabled',
+            'webdav_backup_cron',
+        }
+        if any(key in data for key in scheduler_setting_keys):
+            reloader = globals().get('reload_scheduler')
+            if callable(reloader):
+                reloader()
         return jsonify({'success': True, 'message': f'已更新：{", ".join(updated)}'})
     else:
         return jsonify({'success': False, 'error': '没有需要更新的设置'})
@@ -1576,7 +1592,7 @@ def api_export_selected_upload_accounts():
                    COALESCE(a.client_id, '') AS client_id,
                    COALESCE(a.refresh_token, '') AS refresh_token
             FROM outlook_upload_accounts u
-            LEFT JOIN accounts a ON a.email = u.email AND a.account_type = 'outlook'
+            LEFT JOIN accounts a ON LOWER(a.email) = LOWER(u.email) AND a.account_type = 'outlook'
             WHERE u.id IN ({placeholders})''',
         account_ids
     ).fetchall()

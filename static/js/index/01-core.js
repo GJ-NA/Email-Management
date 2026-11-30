@@ -1,4 +1,4 @@
-        /* global applyPendingNewMailSync, closeAllModals, debounce, ensureForwardingSettingsUI, handleGlobalGroupPointerMove, handleGlobalGroupPointerUp, hasPendingNewMailSync, initAccountListScroll, initAccountPageSizeSelect, initAccountSearchInput, initAccountSearchScopeSelect, initAccountSelectionGestures, initColorPicker, initEmailListScroll, loadGroups, loadMoreCloudflareGlobalMessages, loadTags, renderEmailList, saveAccountSearchQueryPreference, scheduleEmailListLoadCheck, searchAccounts */
+        /* global applyPendingNewMailSync, closeAllModals, debounce, ensureForwardingSettingsUI, handleGlobalGroupPointerMove, handleGlobalGroupPointerUp, hasPendingNewMailSync, initAccountListScroll, initAccountPageSizeSelect, initAccountSearchInput, initAccountSearchScopeSelect, initAccountSelectionGestures, initAccountSortMenu, initColorPicker, initEmailListScroll, loadGroups, loadMoreCloudflareGlobalMessages, loadTags, renderEmailList, saveAccountSearchQueryPreference, scheduleEmailListLoadCheck, searchAccounts */
 
         // 全局状态
         let csrfToken = null;
@@ -9,12 +9,7 @@
         let currentMethod = 'graph';
         let currentFolder = 'all'; // 当前文件夹：all / inbox / junkemail / deleteditems
         let isEmailDetailOpen = false;
-        const EMAIL_LIST_WIDTH_STORAGE_KEY = 'outlook_email_list_width';
         const EMAIL_LIST_WIDTH_MIN = 280;
-        const EMAIL_LIST_WIDTH_DEFAULT = EMAIL_LIST_WIDTH_MIN;
-        const EMAIL_LIST_WIDTH_MAX = 720;
-        let emailListWidth = EMAIL_LIST_WIDTH_DEFAULT;
-        let emailListResizeState = null;
         const ACCOUNT_PANEL_WIDTH_STORAGE_KEY = 'outlook_account_panel_width';
         const ACCOUNT_PANEL_WIDTH_MIN = 340;
         const ACCOUNT_PANEL_WIDTH_DEFAULT = ACCOUNT_PANEL_WIDTH_MIN;
@@ -168,130 +163,6 @@
                 return bounds.max;
             }
             return null;
-        }
-
-        function getEmailListWidthBounds() {
-            const contentArea = document.querySelector('.content-area');
-            const availableWidth = Number(contentArea?.getBoundingClientRect().width || window.innerWidth || 0);
-            const maxByLayout = availableWidth > 0
-                ? Math.max(EMAIL_LIST_WIDTH_MIN, availableWidth - 320)
-                : EMAIL_LIST_WIDTH_MAX;
-            return {
-                min: EMAIL_LIST_WIDTH_MIN,
-                max: Math.min(EMAIL_LIST_WIDTH_MAX, maxByLayout),
-            };
-        }
-
-        function normalizeEmailListWidth(value) {
-            const { min, max } = getEmailListWidthBounds();
-            const numericValue = Number(value);
-            const candidate = Number.isFinite(numericValue) ? numericValue : EMAIL_LIST_WIDTH_DEFAULT;
-            return Math.round(Math.min(max, Math.max(min, candidate)));
-        }
-
-        function updateEmailListResizerA11y(width) {
-            updatePanelResizerA11y('emailListResizer', getEmailListWidthBounds(), width);
-        }
-
-        function applyEmailListWidth(value, persist = false) {
-            const panel = document.getElementById('emailListPanel');
-            const width = normalizeEmailListWidth(value);
-            emailListWidth = width;
-
-            panel?.style.setProperty('--email-list-width', `${width}px`);
-            updateEmailListResizerA11y(width);
-
-            if (persist) {
-                persistPanelWidth(EMAIL_LIST_WIDTH_STORAGE_KEY, width);
-            }
-        }
-
-        function loadEmailListWidth() {
-            const panel = document.getElementById('emailListPanel');
-            applyEmailListWidth(readStoredPanelWidth(
-                EMAIL_LIST_WIDTH_STORAGE_KEY,
-                panel,
-                '--email-list-width',
-                EMAIL_LIST_WIDTH_DEFAULT,
-            ));
-        }
-
-        function startEmailListResize(event) {
-            if (isMobileLayout() || !isEmailDetailOpen || event.button !== undefined && event.button !== 0) {
-                return;
-            }
-
-            const panel = document.getElementById('emailListPanel');
-            if (!panel) {
-                return;
-            }
-
-            emailListResizeState = {
-                pointerId: event.pointerId,
-                startX: event.clientX,
-                startWidth: panel.getBoundingClientRect().width,
-            };
-            document.body.classList.add('email-list-resizing');
-            event.currentTarget?.setPointerCapture?.(event.pointerId);
-            event.preventDefault();
-        }
-
-        function handleEmailListResize(event) {
-            if (!emailListResizeState || emailListResizeState.pointerId !== event.pointerId) {
-                return;
-            }
-
-            const nextWidth = emailListResizeState.startWidth + event.clientX - emailListResizeState.startX;
-            applyEmailListWidth(nextWidth);
-            event.preventDefault();
-        }
-
-        function finishEmailListResize(event) {
-            if (!emailListResizeState || event.pointerId !== emailListResizeState.pointerId) {
-                return;
-            }
-
-            applyEmailListWidth(emailListWidth, true);
-            emailListResizeState = null;
-            document.body.classList.remove('email-list-resizing');
-        }
-
-        function resetEmailListWidth() {
-            applyEmailListWidth(EMAIL_LIST_WIDTH_DEFAULT, true);
-        }
-
-        function handleEmailListResizerKeydown(event) {
-            if (isMobileLayout()) {
-                return;
-            }
-
-            const nextWidth = getPanelResizerKeyboardWidth(
-                event,
-                emailListWidth,
-                getEmailListWidthBounds(),
-            );
-            if (nextWidth === null) {
-                return;
-            }
-
-            applyEmailListWidth(nextWidth, true);
-            event.preventDefault();
-        }
-
-        function initEmailListResizer() {
-            const resizer = document.getElementById('emailListResizer');
-            if (!resizer || resizer.dataset.bound === 'true') {
-                return;
-            }
-
-            loadEmailListWidth();
-            resizer.dataset.bound = 'true';
-            resizer.addEventListener('pointerdown', startEmailListResize);
-            resizer.addEventListener('dblclick', resetEmailListWidth);
-            resizer.addEventListener('keydown', handleEmailListResizerKeydown);
-            window.addEventListener('pointermove', handleEmailListResize, { passive: false });
-            window.addEventListener('pointerup', finishEmailListResize);
-            window.addEventListener('pointercancel', finishEmailListResize);
         }
 
         function getAccountPanelWidthBounds() {
@@ -1164,7 +1035,10 @@
             const updateButton = document.getElementById('appVersionDockerUpdateBtn');
             if (updateButton?.disabled) return;
 
-            const confirmed = window.confirm('将启动 Docker 在线更新，容器可能会自动重启。确认继续？');
+            const confirmed = await showConfirmModal(
+                '将启动 Docker 在线更新，容器可能会自动重启。确认继续？',
+                { title: 'Docker 在线更新', confirmText: '开始更新', danger: false }
+            );
             if (!confirmed) return;
 
             document.querySelectorAll('#appVersionDockerUpdateBtn, #releaseNoticeDockerUpdateBtn').forEach(button => {
@@ -1312,7 +1186,6 @@
                 listPanel.classList.remove('hidden');
             }
             setEmailDetailPanelOpen(isEmailDetailOpen);
-            applyEmailListWidth(emailListWidth);
             applyAccountPanelWidth(accountPanelWidth);
 
             updateMobileContext();
@@ -1547,10 +1420,6 @@
             document.addEventListener('keydown', function (event) {
                 if (event.key === 'Escape') {
                     closeVersionPopover();
-                    if (isEmailDetailOpen && typeof closeEmailDetailModal === 'function') {
-                        closeEmailDetailModal();
-                        return;
-                    }
                     if (typeof closeAccountFilterMenu === 'function') {
                         closeAccountFilterMenu();
                     }
@@ -1569,10 +1438,10 @@
             }
             initColorPicker();
             initEmailListScroll();
-            initEmailListResizer();
             initAccountListScroll();
             initAccountPanelResizer();
             initAccountPageSizeSelect();
+            initAccountSortMenu();
             initAccountSearchScopeSelect();
             initAccountSearchInput();
             if (typeof initAccountSelectionGestures === 'function') {
@@ -2186,7 +2055,7 @@
             document.getElementById('refreshErrorEmail').textContent = `账号：${accountEmail || '未知'}`;
             document.getElementById('refreshErrorMessage').textContent = errorMessage;
             const reauthorizeBtn = document.getElementById('reauthorizeAccountFromErrorBtn');
-            const canReauthorize = !!accountId && String(accountType || 'outlook').toLowerCase() !== 'imap';
+            const canReauthorize = !!accountId && String(accountType || 'outlook').toLowerCase() === 'outlook';
             if (reauthorizeBtn) {
                 reauthorizeBtn.style.display = canReauthorize ? '' : 'none';
                 reauthorizeBtn.onclick = function () {
@@ -2751,8 +2620,18 @@ ${details}
         }
 
         function escapeJs(str) {
-            if (!str) return '';
-            return str.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '\\"').replace(/\n/g, '\\n').replace(/\r/g, '\\r');
+            if (str === null || str === undefined) return '';
+            return String(str)
+                .replace(/\\/g, '\\\\')
+                .replace(/'/g, "\\'")
+                .replace(/"/g, '\\u0022')
+                .replace(/&/g, '\\u0026')
+                .replace(/</g, '\\u003c')
+                .replace(/>/g, '\\u003e')
+                .replace(/\n/g, '\\n')
+                .replace(/\r/g, '\\r')
+                .replace(/\u2028/g, '\\u2028')
+                .replace(/\u2029/g, '\\u2029');
         }
 
         function updateCurrentGroupHeader(group = null, titleOverride = '') {
@@ -2847,7 +2726,6 @@ ${details}
             const savedTheme = localStorage.getItem('theme');
             const currentTheme = savedTheme || 'light';
             document.documentElement.setAttribute('data-theme', currentTheme);
-            updateThemeToggleIcons(currentTheme);
         }
 
         function toggleTheme() {
@@ -2855,21 +2733,6 @@ ${details}
             const newTheme = isDark ? 'light' : 'dark';
             document.documentElement.setAttribute('data-theme', newTheme);
             localStorage.setItem('theme', newTheme);
-            updateThemeToggleIcons(newTheme);
-        }
-
-        function updateThemeToggleIcons(theme) {
-            const sunIcon = document.querySelector('#desktopThemeToggleBtn .sun-icon');
-            const moonIcon = document.querySelector('#desktopThemeToggleBtn .moon-icon');
-            if (sunIcon && moonIcon) {
-                if (theme === 'dark') {
-                    sunIcon.style.display = 'block';
-                    moonIcon.style.display = 'none';
-                } else {
-                    sunIcon.style.display = 'none';
-                    moonIcon.style.display = 'block';
-                }
-            }
         }
 
         async function refreshCurrentAccountList() {

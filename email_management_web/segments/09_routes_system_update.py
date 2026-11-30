@@ -486,16 +486,16 @@ def _read_watchtower_logs(config: Dict[str, Any], container_id: str) -> str:
             'tail': 200,
         })
     )
-    connection = _DockerUnixHTTPConnection(config['socket_path'], timeout=config['timeout_seconds'])
-    try:
-        connection.request('GET', f'/{config["api_version"]}{path}', headers={'Host': 'docker'})
-        response = connection.getresponse()
-        body = _read_docker_api_body(response)
-        if response.status < 200 or response.status >= 300:
-            raise RuntimeError(f'Failed to read watchtower logs: HTTP {response.status} {body}')
-        return body
-    finally:
-        connection.close()
+    status, body = _docker_api_request(
+        'GET',
+        path,
+        socket_path=config['socket_path'],
+        api_version=config['api_version'],
+        timeout=config['timeout_seconds'],
+    )
+    if status < 200 or status >= 300:
+        raise RuntimeError(f'Failed to read watchtower logs: HTTP {status} {body}')
+    return body
 
 
 def _classify_watchtower_logs(logs: str, current_image: str) -> Tuple[Optional[bool], str]:

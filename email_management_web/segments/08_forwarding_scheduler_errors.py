@@ -333,6 +333,7 @@ def send_forward_wecom(text: str) -> bool:
     webhook_url = get_setting_decrypted('wecom_webhook_url', '').strip()
     if not webhook_url:
         return False
+    webhook_url = validate_outbound_url(webhook_url, '企业微信 Webhook')
     response = post_with_proxy_fallback(
         webhook_url,
         json={
@@ -350,6 +351,7 @@ def send_forward_wecom_with_config(config: Dict[str, Any], text: str) -> bool:
     webhook_url = str(config.get('webhook_url', '') or '').strip()
     if not webhook_url:
         return False
+    webhook_url = validate_outbound_url(webhook_url, '企业微信 Webhook')
     response = post_with_proxy_fallback(
         webhook_url,
         json={
@@ -421,7 +423,8 @@ def build_forward_cursor_reset(account: Dict[str, Any], mode: str = 'window', lo
     return None, '当前未限制转发时间范围，已清空转发游标并准备重扫最近邮件', lookback_minutes
 
 
-def fetch_forward_detail(account: Dict[str, Any], message_id: str, folder: str = 'inbox') -> Optional[Dict[str, Any]]:
+def fetch_forward_detail(account: Dict[str, Any], message_id: str, folder: str = 'inbox',
+                         id_mode: str = '') -> Optional[Dict[str, Any]]:
     proxy_url = get_account_proxy_url(account)
     fallback_proxy_urls = get_account_proxy_failover_urls(account)
     account_type = normalize_mail_account_type(
@@ -452,31 +455,51 @@ def fetch_forward_detail(account: Dict[str, Any], message_id: str, folder: str =
         )
         return result.get('email') if result.get('success') else None
 
-    detail = get_email_detail_graph(
-        account.get('client_id', ''),
-        account.get('refresh_token', ''),
-        message_id,
-        proxy_url,
-        fallback_proxy_urls,
-    )
-    if not detail:
-        return None
-    return {
-        'id': detail.get('id'),
-        'subject': detail.get('subject', '无主题'),
-        'from': detail.get('from', {}).get('emailAddress', {}).get('address', '未知'),
-        'to': ', '.join([r.get('emailAddress', {}).get('address', '') for r in detail.get('toRecipients', [])]),
-        'cc': ', '.join([r.get('emailAddress', {}).get('address', '') for r in detail.get('ccRecipients', [])]),
-        'date': detail.get('receivedDateTime', ''),
-        'body': detail.get('body', {}).get('content', ''),
-        'body_type': detail.get('body', {}).get('contentType', 'text').lower()
-    }
+    def _fetch_graph_detail() -> Optional[Dict[str, Any]]:
+        detail = get_email_detail_graph(
+            account.get('client_id', ''),
+            account.get('refresh_token', ''),
+            message_id,
+            proxy_url,
+            fallback_proxy_urls,
+        )
+        if not detail:
+            return None
+        return {
+            'id': detail.get('id'),
+            'subject': detail.get('subject', '无主题'),
+            'from': detail.get('from', {}).get('emailAddress', {}).get('address', '未知'),
+            'to': ', '.join([r.get('emailAddress', {}).get('address', '') for r in detail.get('toRecipients', [])]),
+            'cc': ', '.join([r.get('emailAddress', {}).get('address', '') for r in detail.get('ccRecipients', [])]),
+            'date': detail.get('receivedDateTime', ''),
+            'body': detail.get('body', {}).get('content', ''),
+            'body_type': detail.get('body', {}).get('contentType', 'text').lower()
+        }
+
+    def _fetch_oauth_imap_detail() -> Optional[Dict[str, Any]]:
+        imap_result = get_email_detail_imap_result(
+            account['email'],
+            account.get('client_id', ''),
+            account.get('refresh_token', ''),
+            message_id,
+            folder,
+            proxy_url,
+            fallback_proxy_urls,
+            preferred_id_mode=id_mode or 'uid',
+        )
+        return imap_result.get('email') if imap_result.get('success') else None
+
+    for channel in get_account_authorization_channel_order(account):
+        detail = _fetch_oauth_imap_detail() if channel == 'imap' else _fetch_graph_detail()
+        if detail:
+            return detail
+    return None
 
 
 def open_forwarding_db_connection():
     conn = sqlite3.connect(DATABASE, timeout=30)
     conn.execute('PRAGMA foreign_keys = ON')
-    conn.execute('PRAGMA busy_timeout = 5000')
+    conn.execute('PRAGMA busy_timeout = 30000')
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -656,6 +679,7 @@ def process_forwarding_account(account_row: Dict[str, Any], job_config: Dict[str
                         error_message,
                         db_conn=conn,
                     )
+                    conn.commit()
                     app.logger.warning(
                         '[forward] fetch candidates failed: account=%s folder=%s duration_ms=%s error=%s',
                         account.get('email', ''),
@@ -708,7 +732,12 @@ def process_forwarding_account(account_row: Dict[str, Any], job_config: Dict[str
 
             for item_time, item in recent_emails:
                 detail_started = time.monotonic()
-                detail = fetch_forward_detail(account, item.get('id'), item.get('folder', 'inbox'))
+                detail = fetch_forward_detail(
+                    account,
+                    item.get('id'),
+                    item.get('folder', 'inbox'),
+                    item.get('id_mode', ''),
+                )
                 result['detail_fetch_ms'] += elapsed_ms(detail_started)
                 if not detail:
                     result['had_processing_failure'] = True
@@ -721,6 +750,7 @@ def process_forwarding_account(account_row: Dict[str, Any], job_config: Dict[str
                         '获取邮件详情失败',
                         db_conn=conn,
                     )
+                    conn.commit()
                     app.logger.warning(
                         '[forward] skip email detail fetch failed: account=%s message_id=%s',
                         account.get('email', ''),
@@ -782,6 +812,7 @@ def process_forwarding_account(account_row: Dict[str, Any], job_config: Dict[str
                         message_processed = True
                     message_failed = message_failed or failed
 
+                conn.commit()
                 if message_failed:
                     result['had_processing_failure'] = True
                     continue
@@ -1110,11 +1141,12 @@ def api_test_webdav_backup():
     data = request.json or {}
     config = normalize_webdav_backup_config(data.get('config', {}) if isinstance(data.get('config'), dict) else {})
     base_url = config['url']
-    parsed_url = urlparse(base_url)
     if not base_url:
         return jsonify({'success': False, 'error': '请先填写 WebDAV 目录 URL'})
-    if parsed_url.scheme not in ('http', 'https') or not parsed_url.netloc:
-        return jsonify({'success': False, 'error': 'WebDAV 目录 URL 必须是有效的 http(s) 地址'})
+    try:
+        base_url = validate_outbound_url(base_url, 'WebDAV 目录 URL')
+    except ValueError as exc:
+        return jsonify({'success': False, 'error': str(exc)})
 
     filename = f"Email-Management_webdav_test_{datetime.now(get_app_timezone_info()).strftime('%Y%m%d_%H%M%S')}.txt"
     upload_url = build_webdav_upload_url(base_url, filename)
@@ -1165,13 +1197,14 @@ def api_test_webdav_backup():
 def upload_webdav_backup_with_config(base_url: str, username: str, password: str) -> Dict[str, Any]:
     filename = ''
     try:
-        parsed_url = urlparse(base_url)
         if not base_url:
             message = 'WebDAV 目录 URL 为空'
             record_webdav_backup_result('failed', message)
             return {'success': False, 'error': message}
-        if parsed_url.scheme not in ('http', 'https') or not parsed_url.netloc:
-            message = 'WebDAV 目录 URL 必须是有效的 http(s) 地址'
+        try:
+            base_url = validate_outbound_url(base_url, 'WebDAV 目录 URL')
+        except ValueError as exc:
+            message = str(exc)
             record_webdav_backup_result('failed', message)
             return {'success': False, 'error': message}
 
@@ -1391,7 +1424,11 @@ def init_scheduler():
                         )
                         jobs_added = True
                         safe_console_print(f"✓ 定时刷新任务已启动：每天凌晨 2:00 检查刷新（周期：{refresh_interval_days} 天）")
+                else:
+                    safe_console_print("✓ 定时刷新已禁用")
 
+                forwarding_enabled = get_setting('forwarding_enabled', 'true').lower() == 'true'
+                if forwarding_enabled:
                     forward_interval_seconds = normalize_forward_check_interval_seconds()
                     scheduler.add_job(
                         func=process_forwarding_job,
@@ -1403,8 +1440,6 @@ def init_scheduler():
                         coalesce=True
                     )
                     jobs_added = True
-                else:
-                    safe_console_print("✓ 定时刷新已禁用")
 
                 jobs_added = add_webdav_backup_job(scheduler, CronTrigger, app_tzinfo) or jobs_added
 
@@ -1441,6 +1476,16 @@ def shutdown_scheduler():
         scheduler_instance = None
 
 
+def reload_scheduler():
+    """根据最新数据库设置重新加载调度任务。"""
+    if os.getenv('WERKZEUG_RUN_MAIN') == 'false':
+        return None
+    if app.config.get('TESTING') and scheduler_instance is None:
+        return None
+    shutdown_scheduler()
+    return init_scheduler()
+
+
 def ensure_scheduler_started():
     """确保调度器已启动（兼容 gunicorn / docker compose）"""
     if os.getenv('WERKZEUG_RUN_MAIN') == 'false':
@@ -1472,9 +1517,12 @@ def scheduled_refresh_task():
             last_refresh = build_refresh_stats().get('last_refresh_time')
 
         if last_refresh:
-            last_refresh_time = datetime.fromisoformat(last_refresh)
+            last_refresh_time = datetime.fromisoformat(str(last_refresh).replace('Z', '+00:00'))
+            if last_refresh_time.tzinfo is not None:
+                last_refresh_time = last_refresh_time.astimezone(timezone.utc).replace(tzinfo=None)
             next_refresh_time = last_refresh_time + timedelta(days=refresh_interval_days)
-            if datetime.now() < next_refresh_time:
+            now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+            if now_utc < next_refresh_time:
                 safe_console_print(f"[定时任务] 距离上次刷新未满 {refresh_interval_days} 天，跳过本次刷新")
                 return
 
@@ -1529,6 +1577,7 @@ def api_update_account_v2(account_id):
     imap_host = (data.get('imap_host', '') or '').strip()
     imap_password = data['imap_password'] if 'imap_password' in data else current_account.get('imap_password', '')
     group_id = data.get('group_id', 1)
+    sort_order_provided = 'sort_order' in data
     sort_order = parse_account_sort_order_input(data.get('sort_order')) if 'sort_order' in data else None
     remark = sanitize_input(data.get('remark', ''), max_length=200)
     status = data.get('status', 'active')
@@ -1544,6 +1593,11 @@ def api_update_account_v2(account_id):
     aliases = parse_alias_payload(data.get('aliases', [])) if aliases_provided else []
     tag_ids_provided = 'tag_ids' in data
     normalized_tag_ids = normalize_tag_ids_input(data.get('tag_ids', [])) if tag_ids_provided else []
+    previous_tag_ids = get_account_tag_ids(account_id) if tag_ids_provided else set()
+    sort_order_changed = (
+        sort_order_provided
+        and sort_order != parse_account_sort_order_input(current_account.get('sort_order'))
+    )
 
     try:
         group_id = int(group_id or 1)
@@ -1630,6 +1684,8 @@ def api_update_account_v2(account_id):
                     'INSERT OR IGNORE INTO account_tags (account_id, tag_id) VALUES (?, ?)',
                     (account_id, tid)
                 )
+            if get_account_tag_ids(account_id, db) != previous_tag_ids and not sort_order_changed:
+                sync_account_sort_order_with_tags(account_id, db)
         db.commit()
         return jsonify({'success': True, 'message': '账号更新成功', 'aliases': cleaned_aliases})
     return jsonify({'success': False, 'error': '更新失败'})
@@ -1927,7 +1983,7 @@ def handle_exception(error):
     if isinstance(error, HTTPException):
         return jsonify({'success': False, 'error': error.description}), error.code
 
-    safe_console_print(f"Unhandled exception: {error}")
+    safe_console_print(f"Unhandled exception: {sanitize_error_details(str(error))}")
     import traceback
     traceback.print_exc()
-    return jsonify({'success': False, 'error': str(error)}), 500
+    return jsonify({'success': False, 'error': sanitize_error_details(str(error))}), 500

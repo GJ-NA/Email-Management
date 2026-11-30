@@ -1160,7 +1160,7 @@
                     container.innerHTML = `
                         <div class="empty-state">
                             <div class="empty-state-icon">⚠️</div>
-                            <div class="empty-state-text">${data.error && data.error.message ? data.error.message : '加载失败'}</div>
+                            <div class="empty-state-text">${escapeHtml(data.error && data.error.message ? data.error.message : (typeof data.error === 'string' ? data.error : '加载失败'))}</div>
                         </div>
                     `;
                 }

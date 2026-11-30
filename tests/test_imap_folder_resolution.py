@@ -1043,7 +1043,7 @@ class ExternalAccountsApiTests(unittest.TestCase):
             db.execute(
                 '''
                 INSERT INTO account_refresh_logs (account_id, account_email, refresh_type, status, error_message, created_at)
-                VALUES (?, ?, 'manual', 'success', NULL, '2026-05-28 10:00:00')
+                VALUES (?, ?, 'manual', 'success', NULL, CURRENT_TIMESTAMP)
                 ''',
                 (self.account_id, log_email),
             )
@@ -1078,7 +1078,7 @@ class ExternalAccountsApiTests(unittest.TestCase):
             db.execute(
                 '''
                 INSERT INTO account_refresh_logs (account_id, account_email, refresh_type, status, error_message, created_at)
-                VALUES (?, ?, 'manual', 'failed', 'gone', '2026-05-28 10:00:00')
+                VALUES (?, ?, 'manual', 'failed', 'gone', CURRENT_TIMESTAMP)
                 ''',
                 (missing_account_id, log_email),
             )

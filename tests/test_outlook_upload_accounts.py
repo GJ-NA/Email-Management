@@ -846,8 +846,9 @@ class OutlookUploadFrontendStructureTests(unittest.TestCase):
         js = (ROOT_DIR / 'static' / 'js' / 'index' / '12-outlook-upload-accounts.js').read_text(encoding='utf-8')
 
         self.assertIn('toggleUploadAccountPasswordVisibility', js)
-        self.assertIn('data-upload-account-password', js)
-        self.assertIn('data-upload-account-password="${escapeHtml(plainPassword)}"', js)
+        self.assertIn('uploadAccountPasswordStore', js)
+        self.assertIn('data-upload-account-password-id', js)
+        self.assertNotIn('data-upload-account-password="${escapeHtml(plainPassword)}"', js)
         self.assertNotIn('/password`', js)
         self.assertIn('upload-accounts-password-mask', js)
         self.assertIn('aria-label="显示密码"', js)

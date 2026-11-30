@@ -659,7 +659,8 @@ def get_raw_email_graph(client_id: str, refresh_token: str, message_id: str, pro
         return None
 
     try:
-        url = f"https://graph.microsoft.com/v1.0/me/messages/{message_id}/$value"
+        encoded_message_id = quote(str(message_id), safe='')
+        url = f"https://graph.microsoft.com/v1.0/me/messages/{encoded_message_id}/$value"
         headers = {
             "Authorization": f"Bearer {access_token}",
         }
@@ -686,7 +687,8 @@ def get_email_detail_graph_result(client_id: str, refresh_token: str, message_id
 
     access_token = token_result.get('access_token')
     try:
-        url = f"https://graph.microsoft.com/v1.0/me/messages/{message_id}"
+        encoded_message_id = quote(str(message_id), safe='')
+        url = f"https://graph.microsoft.com/v1.0/me/messages/{encoded_message_id}"
         params = {
             "$select": "id,subject,from,toRecipients,ccRecipients,receivedDateTime,isRead,hasAttachments,body,bodyPreview"
         }
@@ -784,7 +786,7 @@ def mark_emails_read_graph_result(client_id: str, refresh_token: str, message_id
             batch_requests.append({
                 'id': str(batch_index),
                 'method': 'PATCH',
-                'url': f'/me/messages/{message_id}',
+                'url': f'/me/messages/{quote(str(message_id), safe="")}',
                 'headers': {
                     'Content-Type': 'application/json',
                 },
@@ -868,7 +870,8 @@ def get_email_attachments_graph(client_id: str, refresh_token: str, message_id: 
         return None
 
     try:
-        url = f"https://graph.microsoft.com/v1.0/me/messages/{message_id}/attachments"
+        encoded_message_id = quote(str(message_id), safe='')
+        url = f"https://graph.microsoft.com/v1.0/me/messages/{encoded_message_id}/attachments"
         headers = {
             "Authorization": f"Bearer {access_token}",
         }
@@ -918,7 +921,9 @@ def download_email_attachment_graph_result(client_id: str, refresh_token: str, m
     }
 
     try:
-        metadata_url = f"https://graph.microsoft.com/v1.0/me/messages/{message_id}/attachments/{attachment_id}"
+        encoded_message_id = quote(str(message_id), safe='')
+        encoded_attachment_id = quote(str(attachment_id), safe='')
+        metadata_url = f"https://graph.microsoft.com/v1.0/me/messages/{encoded_message_id}/attachments/{encoded_attachment_id}"
         metadata_res = get_with_proxy_fallback(
             metadata_url,
             headers=headers,
@@ -2176,6 +2181,9 @@ def build_imap_id_payload() -> Optional[str]:
     return f'({" ".join(parts)})'
 
 
+imap_id_commands_lock = threading.Lock()
+
+
 def send_imap_id(mail, provider: str, imap_host: str) -> Dict[str, Any]:
     payload = build_imap_id_payload()
     if not payload:
@@ -2185,9 +2193,10 @@ def send_imap_id(mail, provider: str, imap_host: str) -> Dict[str, Any]:
 
     try:
         current_state = getattr(mail, 'state', '')
-        command_states = tuple(imaplib.Commands.get('ID', ()))
-        if current_state and current_state not in command_states:
-            imaplib.Commands['ID'] = (*command_states, current_state)
+        with imap_id_commands_lock:
+            command_states = tuple(imaplib.Commands.get('ID', ()))
+            if current_state and current_state not in command_states:
+                imaplib.Commands['ID'] = (*command_states, current_state)
         status, response = mail.xatom('ID', payload)
         return {
             'attempted': True,

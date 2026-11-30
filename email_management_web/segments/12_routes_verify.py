@@ -30,6 +30,7 @@ verify_tasks_lock = threading.Lock()
 verify_schema_lock = threading.Lock()
 VERIFY_TASK_TTL_SECONDS = 3600
 VERIFY_MAX_ACCOUNTS = 5000
+VERIFY_MAX_CONCURRENT_TASKS = 5
 VERIFY_CONCURRENCY_DEFAULT = 8
 VERIFY_CONCURRENCY_MAX = 16
 
@@ -99,7 +100,7 @@ def load_verify_accounts(account_ids: List[int]) -> List[Dict[str, Any]]:
         rows = conn.execute(
             f'''
             SELECT id, email, password, client_id, refresh_token,
-                   account_type, provider, proxy_url,
+                   group_id, account_type, provider, proxy_url,
                    fallback_proxy_url_1, fallback_proxy_url_2,
                    imap_host, imap_port, imap_password, authorizationtype
             FROM accounts
@@ -108,7 +109,16 @@ def load_verify_accounts(account_ids: List[int]) -> List[Dict[str, Any]]:
             tuple(account_ids),
         ).fetchall()
         order = {account_id: index for index, account_id in enumerate(account_ids)}
-        return sorted((dict(row) for row in rows), key=lambda row: order.get(row['id'], 999999))
+        accounts = []
+        for row in rows:
+            account_dict = dict(row)
+            resolved_proxy = get_account_resolved_proxy_config(account_dict, db=conn)
+            account_dict['proxy_url'] = resolved_proxy.get('proxy_url', '') or ''
+            account_dict['fallback_proxy_url_1'] = resolved_proxy.get('fallback_proxy_url_1', '') or ''
+            account_dict['fallback_proxy_url_2'] = resolved_proxy.get('fallback_proxy_url_2', '') or ''
+            account_dict['_proxy_resolved'] = True
+            accounts.append(account_dict)
+        return sorted(accounts, key=lambda row: order.get(row['id'], 999999))
     finally:
         conn.close()
 
@@ -130,11 +140,26 @@ def verify_one_account(account: Dict[str, Any], probe_imap: bool) -> Dict[str, A
         'authorizationtype': normalize_account_authorization_type(account.get('authorizationtype')),
     }
 
-    proxy_url = str(account.get('proxy_url') or '').strip()
-    fallback_proxy_urls = [
-        str(account.get('fallback_proxy_url_1') or '').strip(),
-        str(account.get('fallback_proxy_url_2') or '').strip(),
-    ]
+    if account.get('_proxy_resolved'):
+        proxy_url = str(account.get('proxy_url') or '').strip()
+        fallback_proxy_urls = [
+            str(account.get('fallback_proxy_url_1') or '').strip(),
+            str(account.get('fallback_proxy_url_2') or '').strip(),
+        ]
+    else:
+        expanded_proxy = expand_proxy_config(
+            {
+                'proxy_url': str(account.get('proxy_url') or '').strip(),
+                'fallback_proxy_url_1': str(account.get('fallback_proxy_url_1') or '').strip(),
+                'fallback_proxy_url_2': str(account.get('fallback_proxy_url_2') or '').strip(),
+            },
+            email,
+        )
+        proxy_url = expanded_proxy.get('proxy_url', '') or ''
+        fallback_proxy_urls = [
+            expanded_proxy.get('fallback_proxy_url_1', '') or '',
+            expanded_proxy.get('fallback_proxy_url_2', '') or '',
+        ]
 
     account_type = normalize_mail_account_type(
         account.get('account_type'), account.get('provider', ''), account.get('email', '')
@@ -383,7 +408,7 @@ def run_verify_task(task_id: str, account_ids: List[int], probe_imap: bool) -> N
                     task = verify_tasks.get(task_id)
                     if task:
                         task['completed'] = len(results)
-                        task['results'] = list(results)
+                        task['results'].append(public_result)
                         task['updated_at'] = time.time()
 
         with verify_tasks_lock:
@@ -434,6 +459,12 @@ def api_verify_selected_accounts():
     probe_imap = bool(data.get('probe_imap', True))
     with verify_tasks_lock:
         prune_verify_tasks()
+        active_tasks = sum(
+            1 for existing in verify_tasks.values()
+            if existing.get('status') in {'queued', 'running'}
+        )
+        if active_tasks >= VERIFY_MAX_CONCURRENT_TASKS:
+            return jsonify({'success': False, 'error': '当前运行中的验活任务过多，请等待完成后重试'}), 429
         verify_tasks[task_id] = {
             'task_id': task_id,
             'status': 'queued',

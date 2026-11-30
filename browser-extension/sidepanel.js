@@ -1257,7 +1257,14 @@
       const iframe = document.createElement('iframe');
       iframe.className = 'mail-frame';
       iframe.setAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox');
-      iframe.srcdoc = `<!doctype html><meta charset="utf-8"><base target="_blank"><style>body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:14px;line-height:1.5;color:#172033;margin:12px;overflow-wrap:anywhere}img{max-width:100%;height:auto}</style>${body || ''}`;
+      const rawHtml = String(body || '');
+      const safeHtml = (window.DOMPurify && typeof window.DOMPurify.sanitize === 'function')
+        ? window.DOMPurify.sanitize(rawHtml, {
+          FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'form', 'input', 'button', 'meta'],
+          FORBID_ATTR: ['onerror', 'onload', 'onclick', 'onmouseover', 'onfocus', 'onblur'],
+        })
+        : `<pre>${escapeHtml(rawHtml)}</pre>`;
+      iframe.srcdoc = `<!doctype html><meta charset="utf-8"><base target="_blank"><style>body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:14px;line-height:1.5;color:#172033;margin:12px;overflow-wrap:anywhere}img{max-width:100%;height:auto}</style>${safeHtml}`;
       target.appendChild(iframe);
       return;
     }

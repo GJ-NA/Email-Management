@@ -354,14 +354,15 @@
                     : '';
                 const activePill = isActive ? '<span class="skin-pill skin-pill--active">当前</span>' : '';
                 const invalidPill = isInvalid ? '<span class="skin-pill skin-pill--invalid">不可用</span>' : '';
+                const jsSkinId = escapeJs(skinId);
                 const activateButton = isActive || isInvalid
                     ? ''
-                    : `<button class="btn btn-sm btn-secondary" type="button" onclick="activateSkin('${skinId}')">启用</button>`;
+                    : `<button class="btn btn-sm btn-secondary" type="button" onclick="activateSkin('${jsSkinId}')">启用</button>`;
                 const updateButton = sourceType === 'git'
-                    ? `<button class="btn btn-sm btn-secondary" type="button" onclick="updateGitSkin('${skinId}')">更新</button>`
+                    ? `<button class="btn btn-sm btn-secondary" type="button" onclick="updateGitSkin('${jsSkinId}')">更新</button>`
                     : '';
                 const deleteButton = !skin.builtin && !isActive
-                    ? `<button class="btn btn-sm btn-danger" type="button" onclick="deleteSkin('${skinId}')">删除</button>`
+                    ? `<button class="btn btn-sm btn-danger" type="button" onclick="deleteSkin('${jsSkinId}')">删除</button>`
                     : '';
 
                 return `
@@ -726,9 +727,10 @@
                     `;
                 } else {
                     resultEl.style.display = 'block';
+                    const errText = data.error && data.error.message ? data.error.message : (data.error || '表达式无效');
                     resultEl.innerHTML = `
                         <div style="color: #dc3545;">
-                            ✗ ${data.error && data.error.message ? data.error.message : (data.error || '表达式无效')}
+                            ✗ ${escapeHtml(String(errText))}
                         </div>
                     `;
                 }
@@ -736,7 +738,7 @@
                 resultEl.style.display = 'block';
                 resultEl.innerHTML = `
                     <div style="color: #dc3545;">
-                        ✗ 验证失败: ${error.message}
+                        ✗ 验证失败: ${escapeHtml(String(error?.message || error || '未知错误'))}
                     </div>
                 `;
             }
@@ -856,9 +858,10 @@
                     `;
                 } else {
                     resultEl.style.display = 'block';
+                    const errText = data.error && data.error.message ? data.error.message : (data.error || '表达式无效');
                     resultEl.innerHTML = `
                         <div style="color: #dc3545;">
-                            ✗ ${data.error && data.error.message ? data.error.message : (data.error || '表达式无效')}
+                            ✗ ${escapeHtml(String(errText))}
                         </div>
                     `;
                 }
@@ -866,7 +869,7 @@
                 resultEl.style.display = 'block';
                 resultEl.innerHTML = `
                     <div style="color: #dc3545;">
-                        ✗ 验证失败: ${error.message}
+                        ✗ 验证失败: ${escapeHtml(String(error?.message || error || '未知错误'))}
                     </div>
                 `;
             }

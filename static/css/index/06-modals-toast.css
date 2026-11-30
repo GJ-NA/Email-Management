@@ -1414,9 +1414,15 @@
 
         .refresh-toolbar {
             display: grid;
-            grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.2fr) auto;
+            grid-template-columns: minmax(220px, 1.2fr) minmax(150px, 0.7fr) minmax(300px, 1.2fr) auto;
             gap: 12px;
             align-items: center;
+        }
+
+        .refresh-toolbar__group,
+        .refresh-toolbar__group .form-select {
+            min-width: 0;
+            width: 100%;
         }
 
         .refresh-toolbar__filters {

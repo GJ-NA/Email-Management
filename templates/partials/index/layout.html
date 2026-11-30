@@ -228,14 +228,45 @@
                     <div class="sort-control toolbar-row account-toolbar-block">
                         <div class="sort-control__content">
                             <span class="toolbar-label">排序</span>
-                            <div class="toolbar-chip-group">
-                                <button class="sort-btn" data-sort="email" onclick="sortAccounts('email')">
-                                    邮箱名
+                            <div class="account-sort-control" id="accountSortControl">
+                                <button class="account-sort-trigger" id="accountSortTrigger" type="button"
+                                    aria-haspopup="listbox" aria-expanded="false" aria-controls="accountSortMenu"
+                                    onclick="toggleAccountSortMenu(event)">
+                                    <span id="accountSortLabel">创建时间</span>
+                                    <span class="account-sort-caret" aria-hidden="true">▾</span>
                                 </button>
-                                <button class="sort-btn active" data-sort="created_at" onclick="sortAccounts('created_at')">
-                                    创建时间
-                                </button>
+                                <div class="account-sort-menu" id="accountSortMenu" role="listbox" aria-label="排序方式">
+                                    <button class="account-sort-option sort-btn" type="button" role="option"
+                                        data-sort="email" onclick="selectAccountSortOption('email', event)">
+                                        邮箱名
+                                    </button>
+                                    <button class="account-sort-option sort-btn is-selected" type="button" role="option"
+                                        data-sort="created_at" onclick="selectAccountSortOption('created_at', event)">
+                                        创建时间
+                                    </button>
+                                    <button class="account-sort-option sort-btn" type="button" role="option"
+                                        data-sort="sort_order" onclick="selectAccountSortOption('sort_order', event)">
+                                        自定义顺序
+                                    </button>
+                                    <button class="account-sort-option sort-btn" type="button" role="option"
+                                        data-sort="group" onclick="selectAccountSortOption('group', event)">
+                                        分组
+                                    </button>
+                                    <button class="account-sort-option sort-btn" type="button" role="option"
+                                        data-sort="status" onclick="selectAccountSortOption('status', event)">
+                                        账号状态
+                                    </button>
+                                    <button class="account-sort-option sort-btn" type="button" role="option"
+                                        data-sort="last_verify_at" onclick="selectAccountSortOption('last_verify_at', event)">
+                                        最近验活
+                                    </button>
+                                </div>
                             </div>
+                            <button class="account-sort-order-toggle" id="accountSortOrderToggle" type="button"
+                                onclick="toggleAccountSortOrder(event)" aria-label="切换排序方向"
+                                title="切换排序方向">
+                                <span id="accountSortDirection" aria-hidden="true">↓</span>
+                            </button>
                         </div>
                     </div>
                     <div id="accountPageSizeContainer" class="account-page-size-row account-toolbar-block">
@@ -304,10 +335,6 @@
                                     <span class="account-filter-popover__title">筛选与选择</span>
                                     <span class="account-filter-popover__summary" id="accountFilterSelectedSummary">未选择邮箱</span>
                                 </div>
-                                <div class="account-filter-popover__selection-actions" aria-label="选择操作">
-                                    <button class="batch-btn batch-btn-secondary" id="accountSelectAllBtn" type="button" onclick="toggleSelectAllAccounts()">全选</button>
-                                    <button class="batch-btn batch-btn-secondary" id="accountClearSelectionBtn" type="button" onclick="clearAccountSelection()">清空</button>
-                                </div>
                             </div>
                             <div class="account-filter-popover__section account-filter-popover__tag-section">
                                 <div class="account-filter-popover__section-heading">
@@ -373,6 +400,16 @@
                             <span class="account-filter-caret" aria-hidden="true">▾</span>
                         </button>
                         <div class="account-filter-popover account-batch-popover" id="accountBatchPopover">
+                            <div class="account-filter-popover__header account-batch-popover__header">
+                                <div class="account-filter-popover__heading">
+                                    <span class="account-filter-popover__title">批量操作</span>
+                                    <span class="account-filter-popover__summary" id="accountBatchSelectedSummary">未选择邮箱</span>
+                                </div>
+                                <div class="batch-action-bar__selection-actions" aria-label="选择操作">
+                                    <button class="batch-btn batch-btn-secondary" id="accountSelectAllBtn" type="button" onclick="toggleSelectAllAccounts()">全选</button>
+                                    <button class="batch-btn batch-btn-secondary" id="accountClearSelectionBtn" type="button" onclick="clearAccountSelection()">清空</button>
+                                </div>
+                            </div>
                             <div class="account-filter-empty" id="accountFilterEmptyState">
                                 选择邮箱后显示批量操作
                             </div>
@@ -407,6 +444,19 @@
                                                 </svg>
                                                 <span data-batch-label>批量验活</span>
                                             </button>
+                                        </div>
+                                        <div class="batch-status-progress" id="accountBatchStatusProgress" hidden
+                                            aria-live="polite" aria-label="批量任务进度">
+                                            <div class="batch-status-progress__meta">
+                                                <span id="accountBatchProgressLabel">准备中</span>
+                                                <span id="accountBatchProgressCount">0 / 0</span>
+                                            </div>
+                                            <div class="batch-status-progress__track" role="progressbar"
+                                                aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"
+                                                aria-label="批量任务完成进度">
+                                                <div class="batch-status-progress__bar" id="accountBatchProgressBar"></div>
+                                            </div>
+                                            <div class="batch-status-progress__detail" id="accountBatchProgressDetail"></div>
                                         </div>
                                     </section>
 

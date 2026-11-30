@@ -6,6 +6,22 @@ import sys
 from pathlib import Path
 
 
+def configure_windows_dll_search_path():
+    """Expose Conda runtime DLLs when building from a venv based on Conda."""
+    if sys.platform != "win32":
+        return
+    library_dirs = []
+    for prefix in (sys.prefix, sys.base_prefix):
+        directory = Path(prefix) / "Library" / "bin"
+        if directory.is_dir() and str(directory) not in library_dirs:
+            library_dirs.append(str(directory))
+    if library_dirs:
+        os.environ["PATH"] = os.pathsep.join(library_dirs + [os.environ.get("PATH", "")])
+
+
+configure_windows_dll_search_path()
+
+
 project_root = Path(SPECPATH).resolve()
 segments_root = project_root / "email_management_web" / "segments"
 

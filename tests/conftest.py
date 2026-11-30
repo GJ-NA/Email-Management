@@ -1,4 +1,6 @@
+import atexit
 import os
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -7,6 +9,7 @@ from pathlib import Path
 SMOKE_TEST_FILES = {
     "test_account_secret_reveal_frontend.py",
     "test_attachment_size_formatting.py",
+    "test_audit_fixes.py",
     "test_error_handlers.py",
     "test_imap_server_helper_contract.py",
     "test_pop3_support.py",
@@ -48,3 +51,4 @@ _test_root = Path(ROOT_DIR) / '.test_tmp'
 _test_root.mkdir(parents=True, exist_ok=True)
 _temp_dir = tempfile.mkdtemp(prefix='pytest-', dir=_test_root)
 os.environ['DATABASE_PATH'] = os.path.join(_temp_dir, 'test.db')
+atexit.register(shutil.rmtree, _temp_dir, ignore_errors=True)

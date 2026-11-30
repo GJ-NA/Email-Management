@@ -5,6 +5,7 @@
         const refreshModalState = {
             query: '',
             status: 'all',
+            groupId: 'all',
             page: 1,
             pageSize: 200,
             total: 0,
@@ -25,6 +26,8 @@
         const REFRESH_PAGE_SIZE_STORAGE_KEY = 'outlook_refresh_page_size';
         const REFRESH_PAGE_SIZE_DEFAULT = 200;
         const REFRESH_PAGE_SIZE_MAX = 10000;
+        const REFRESH_RUNTIME_LOGS_STORAGE_KEY = 'outlook_refresh_runtime_logs';
+        const REFRESH_RUNTIME_LOG_SUMMARY_STORAGE_KEY = 'outlook_refresh_runtime_log_summary';
 
         function getRefreshStatusMeta(status) {
             switch (String(status || '').toLowerCase()) {
@@ -109,6 +112,11 @@
             if (summaryEl) {
                 summaryEl.textContent = text;
             }
+            try {
+                localStorage.setItem(REFRESH_RUNTIME_LOG_SUMMARY_STORAGE_KEY, String(text || '暂无任务日志'));
+            } catch (error) {
+                // 本地存储不可用时仍保留当前页面内的日志显示。
+            }
         }
 
         function renderRefreshRuntimeLogs() {
@@ -147,6 +155,45 @@
                 refreshModalState.runtimeLogs.length = 300;
             }
             renderRefreshRuntimeLogs();
+            try {
+                localStorage.setItem(
+                    REFRESH_RUNTIME_LOGS_STORAGE_KEY,
+                    JSON.stringify(refreshModalState.runtimeLogs),
+                );
+            } catch (error) {
+                // 本地存储不可用时仍保留当前页面内的日志显示。
+            }
+        }
+
+        function restoreRefreshRuntimeLogs() {
+            if (refreshModalState.runtimeLogs.length) {
+                return;
+            }
+            try {
+                const storedLogs = JSON.parse(localStorage.getItem(REFRESH_RUNTIME_LOGS_STORAGE_KEY) || '[]');
+                if (Array.isArray(storedLogs)) {
+                    refreshModalState.runtimeLogs = storedLogs
+                        .filter(log => log && typeof log === 'object')
+                        .slice(0, 300);
+                }
+                const storedSummary = localStorage.getItem(REFRESH_RUNTIME_LOG_SUMMARY_STORAGE_KEY);
+                if (storedSummary) {
+                    updateRefreshLogSummary(storedSummary);
+                }
+            } catch (error) {
+                refreshModalState.runtimeLogs = [];
+            }
+        }
+
+        function startRefreshRuntimeLogSession(summary, title, detail) {
+            refreshModalState.runtimeLogs = [];
+            try {
+                localStorage.removeItem(REFRESH_RUNTIME_LOGS_STORAGE_KEY);
+            } catch (error) {
+                // 本地存储不可用时仍保留当前页面内的日志显示。
+            }
+            updateRefreshLogSummary(summary);
+            appendRefreshRuntimeLog('info', title, detail);
         }
 
         function resetRefreshModalRuntime(force = false) {
@@ -170,6 +217,52 @@
             document.querySelectorAll('#refreshModal .refresh-filter-chip').forEach(btn => {
                 btn.classList.toggle('is-active', btn.dataset.status === refreshModalState.status);
             });
+        }
+
+        function renderRefreshGroupFilterOptions(sourceGroups) {
+            const select = document.getElementById('refreshGroupFilter');
+            if (!select) {
+                return;
+            }
+
+            const groupMap = new Map(
+                (Array.isArray(sourceGroups) ? sourceGroups : [])
+                    .filter(group => group.name !== '临时邮箱')
+                    .map(group => [Number(group.id), group]),
+            );
+            const getGroupPath = group => {
+                const path = [];
+                const visited = new Set();
+                let current = group;
+                while (current && !visited.has(Number(current.id))) {
+                    visited.add(Number(current.id));
+                    path.unshift(String(current.name || ''));
+                    current = groupMap.get(Number(current.parent_id));
+                }
+                return path.filter(Boolean).join(' / ');
+            };
+            const options = Array.from(groupMap.values()).map(group => (
+                `<option value="${Number(group.id)}">${escapeHtml(getGroupPath(group))}</option>`
+            ));
+            select.innerHTML = '<option value="all">所有分组</option>' + options.join('');
+            if (![...select.options].some(option => option.value === refreshModalState.groupId)) {
+                refreshModalState.groupId = 'all';
+            }
+            select.value = refreshModalState.groupId;
+        }
+
+        async function loadRefreshGroupFilterOptions() {
+            try {
+                const response = await fetch('/api/groups');
+                const data = await response.json();
+                if (data.success) {
+                    renderRefreshGroupFilterOptions(data.groups);
+                    return;
+                }
+            } catch (error) {
+                console.error('加载刷新分组筛选失败:', error);
+            }
+            renderRefreshGroupFilterOptions([]);
         }
 
         function normalizeRefreshPageSize(value) {
@@ -854,6 +947,9 @@
                 page: String(refreshModalState.page),
                 page_size: String(refreshModalState.pageSize),
             });
+            if (refreshModalState.groupId !== 'all') {
+                params.set('group_id', refreshModalState.groupId);
+            }
 
             try {
                 const response = await fetch(`/api/accounts/refresh-status-list?${params.toString()}`);
@@ -934,6 +1030,7 @@
             if (resetFilters) {
                 refreshModalState.query = '';
                 refreshModalState.status = 'all';
+                refreshModalState.groupId = 'all';
                 refreshModalState.page = 1;
                 refreshModalState.selectedAccountIds.clear();
                 refreshModalState.selectionAnchorId = null;
@@ -945,6 +1042,7 @@
             initRefreshPaginationSettings();
             updateRefreshStatusFilterButtons();
             syncRefreshActionButtons();
+            restoreRefreshRuntimeLogs();
             renderRefreshRuntimeLogs();
             if (!refreshModalState.runtimeLogs.length) {
                 updateRefreshLogSummary(refreshModalState.isRunning ? '正在执行全量刷新任务' : '暂无任务日志');
@@ -955,12 +1053,14 @@
                 searchInput.value = refreshModalState.query;
             }
 
+            await loadRefreshGroupFilterOptions();
             await loadRefreshStatusList();
         }
 
         async function openRefreshModalWithStatus(status = 'all') {
             refreshModalState.query = '';
             refreshModalState.status = String(status || 'all').toLowerCase();
+            refreshModalState.groupId = 'all';
             refreshModalState.page = 1;
             refreshModalState.selectedAccountIds.clear();
             refreshModalState.selectionAnchorId = null;
@@ -1009,6 +1109,17 @@
             loadRefreshStatusList();
         }
 
+        function setRefreshGroupFilter(groupId) {
+            const nextGroupId = String(groupId || 'all');
+            if (nextGroupId === refreshModalState.groupId) {
+                return;
+            }
+            clearRefreshSelectionForScopeChange();
+            refreshModalState.groupId = nextGroupId;
+            refreshModalState.page = 1;
+            loadRefreshStatusList();
+        }
+
         function applyRefreshResultToListItem(data) {
             const targetItem = refreshModalState.items.find(item => item.id === data.account_id);
             if (!targetItem) {
@@ -1021,12 +1132,10 @@
 
         function beginRefreshTaskRuntime(summary, title, detail) {
             closeRefreshEventSource();
-            refreshModalState.runtimeLogs = [];
+            startRefreshRuntimeLogSession(summary, title, detail);
             refreshModalState.isRunning = true;
             refreshModalState.stopRequested = false;
             refreshModalState.currentRefreshingAccountId = null;
-            updateRefreshLogSummary(summary);
-            appendRefreshRuntimeLog('info', title, detail);
             syncRefreshActionButtons();
             renderRefreshAccountList(refreshModalState.items, refreshModalState.total);
         }
@@ -1735,6 +1844,10 @@
             hideForwardingLogs();
             hideFailedForwardingLogs();
 
+            if (typeof hideGenericConfirmModal === 'function') {
+                hideGenericConfirmModal();
+            }
+
             closeFullscreenEmail();
             updateModalBodyState();
         }
@@ -1742,6 +1855,29 @@
         // 键盘快捷键
         document.addEventListener('keydown', function (e) {
             if (e.key === 'Escape') {
+                const confirmModal = document.getElementById('genericConfirmModal');
+                if (confirmModal && (confirmModal.classList.contains('show') || confirmModal.style.display === 'flex')) {
+                    if (typeof hideGenericConfirmModal === 'function') {
+                        hideGenericConfirmModal();
+                    }
+                    return;
+                }
+                const fullscreenModal = document.getElementById('fullscreenEmailModal');
+                if (fullscreenModal && fullscreenModal.classList.contains('show')) {
+                    closeFullscreenEmail();
+                    return;
+                }
+                const rawModal = document.getElementById('rawEmailModal');
+                if (rawModal && rawModal.classList.contains('show')) {
+                    if (typeof closeRawEmailModal === 'function') {
+                        closeRawEmailModal();
+                    }
+                    return;
+                }
+                if (typeof isEmailDetailOpen !== 'undefined' && isEmailDetailOpen && typeof closeEmailDetailModal === 'function') {
+                    closeEmailDetailModal();
+                    return;
+                }
                 closeNavbarActionsMenu();
                 closeMobilePanels();
                 closeAccountActionMenus();

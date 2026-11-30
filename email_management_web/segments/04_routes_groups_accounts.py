@@ -251,7 +251,8 @@ def api_get_groups():
             group['sort_position'] = None
         else:
             group['account_count'] = get_group_account_count(group['id'])
-            group['descendant_account_count'] = get_group_account_count(group['id'], recursive=True)
+            if 'descendant_account_count' not in group:
+                group['descendant_account_count'] = get_group_account_count(group['id'], recursive=True)
             group['sort_position'] = get_group_sort_position(group['id'])
     return jsonify({'success': True, 'groups': groups})
 
@@ -1482,6 +1483,7 @@ def api_update_account(account_id):
     imap_port = data.get('imap_port', 993)
     imap_password = data['imap_password'] if 'imap_password' in data else current_account.get('imap_password', '')
     group_id = data.get('group_id', 1)
+    sort_order_provided = 'sort_order' in data
     sort_order = parse_account_sort_order_input(data.get('sort_order')) if 'sort_order' in data else None
     remark = sanitize_input(data.get('remark', ''), max_length=200)
     status = data.get('status', 'active')
@@ -1497,6 +1499,11 @@ def api_update_account(account_id):
     aliases = parse_alias_payload(data.get('aliases', [])) if aliases_provided else []
     tag_ids_provided = 'tag_ids' in data
     normalized_tag_ids = normalize_tag_ids_input(data.get('tag_ids', [])) if tag_ids_provided else []
+    previous_tag_ids = get_account_tag_ids(account_id) if tag_ids_provided else set()
+    sort_order_changed = (
+        sort_order_provided
+        and sort_order != parse_account_sort_order_input(current_account.get('sort_order'))
+    )
 
     provider_meta = get_provider_meta(provider, email_addr)
     account_type = normalize_mail_account_type(account_type, provider_meta['key'], email_addr)
@@ -1555,6 +1562,8 @@ def api_update_account(account_id):
                     'INSERT OR IGNORE INTO account_tags (account_id, tag_id) VALUES (?, ?)',
                     (account_id, tid)
                 )
+            if get_account_tag_ids(account_id, db) != previous_tag_ids and not sort_order_changed:
+                sync_account_sort_order_with_tags(account_id, db)
         db.commit()
         return jsonify({'success': True, 'message': '账号更新成功', 'aliases': cleaned_aliases})
     else:

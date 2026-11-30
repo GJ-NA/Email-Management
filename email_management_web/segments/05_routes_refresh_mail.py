@@ -177,6 +177,7 @@ def mark_token_refresh_snapshot_finished(trigger_type: str, total_count: int,
 
 def query_refreshable_accounts(db_conn=None, account_ids: Optional[List[int]] = None,
                                search: str = '', refresh_status: str = 'all',
+                               group_id: Optional[int] = None,
                                page: int = 1, page_size: int = 100) -> Dict[str, Any]:
     db = db_conn or get_db()
     refresh_status = normalize_refresh_status_filter(refresh_status)
@@ -202,6 +203,10 @@ def query_refreshable_accounts(db_conn=None, account_ids: Optional[List[int]] = 
     if refresh_status != 'all':
         where_clauses.append("COALESCE(NULLIF(a.last_refresh_status, ''), 'never') = ?")
         params.append(refresh_status)
+
+    if group_id is not None:
+        where_clauses.append('a.group_id = ?')
+        params.append(int(group_id))
 
     if account_ids is not None:
         normalized_ids = []
@@ -892,8 +897,10 @@ def api_refresh_account(account_id):
         )
         return jsonify({'success': False, 'error': error_payload})
 
-    if (account['account_type'] or '').strip().lower() == 'imap':
-        return jsonify({'success': False, 'error': 'IMAP 账号无需刷新 Token'})
+    normalized_account_type = (account['account_type'] or '').strip().lower()
+    if normalized_account_type in {'imap', 'pop3'}:
+        protocol_label = 'POP3' if normalized_account_type == 'pop3' else 'IMAP'
+        return jsonify({'success': False, 'error': f'{protocol_label} 账号无需刷新 Token'})
 
     cleanup_refresh_logs()
     result = refresh_outlook_account_token(account, 'manual')
@@ -956,12 +963,14 @@ def api_refresh_selected_accounts():
         })
 
     for account in accounts:
-        if (account['account_type'] or '').strip().lower() == 'imap':
+        normalized_account_type = (account['account_type'] or '').strip().lower()
+        if normalized_account_type in {'imap', 'pop3'}:
+            protocol_label = 'POP3' if normalized_account_type == 'pop3' else 'IMAP'
             skipped_count += 1
             skipped_list.append({
                 'id': account['id'],
                 'email': account['email'],
-                'reason': 'IMAP 账号无需刷新 Token'
+                'reason': f'{protocol_label} 账号无需刷新 Token'
             })
             continue
 
@@ -1916,14 +1925,17 @@ def api_trigger_scheduled_refresh():
 
     last_refresh = build_refresh_stats(get_db()).get('last_refresh_time')
 
-    # 判断是否需要刷新（force=true 时跳过检查）
+    # 判断是否需要刷新（force=true 时跳过检查；数据库时间戳为 UTC）
     if not force and last_refresh:
-        last_refresh_time = datetime.fromisoformat(last_refresh)
+        last_refresh_time = datetime.fromisoformat(str(last_refresh).replace('Z', '+00:00'))
+        if last_refresh_time.tzinfo is not None:
+            last_refresh_time = last_refresh_time.astimezone(timezone.utc).replace(tzinfo=None)
         next_refresh_time = last_refresh_time + timedelta(days=refresh_interval_days)
-        if datetime.now() < next_refresh_time:
+        now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+        if now_utc < next_refresh_time:
             return jsonify({
                 'success': False,
-                'message': f'距离上次刷新未满 {refresh_interval_days} 天，下次刷新时间：{next_refresh_time.strftime("%Y-%m-%d %H:%M:%S")}',
+                'message': f'距离上次刷新未满 {refresh_interval_days} 天，下次刷新时间：{next_refresh_time.strftime("%Y-%m-%d %H:%M:%S")} UTC',
                 'last_refresh': last_refresh,
                 'next_refresh': next_refresh_time.isoformat()
             })
@@ -2209,6 +2221,13 @@ def api_get_refresh_status_list():
     """获取 Token 刷新管理所需的账号状态列表。"""
     q = request.args.get('q', '')
     status = request.args.get('status', 'all')
+    raw_group_id = (request.args.get('group_id') or '').strip()
+    try:
+        group_id = int(raw_group_id) if raw_group_id else None
+    except ValueError:
+        return jsonify({'success': False, 'error': '分组筛选参数无效'}), 400
+    if group_id is not None and group_id <= 0:
+        return jsonify({'success': False, 'error': '分组筛选参数无效'}), 400
     page = request.args.get('page', 1, type=int)
     page_size = request.args.get('page_size', 100, type=int)
 
@@ -2216,6 +2235,7 @@ def api_get_refresh_status_list():
         get_db(),
         search=q,
         refresh_status=status,
+        group_id=group_id,
         page=page,
         page_size=page_size,
     )
@@ -2269,7 +2289,7 @@ def delete_emails_graph(client_id: str, refresh_token: str, message_ids: List[st
             batch_requests.append({
                 "id": str(idx),
                 "method": "DELETE",
-                "url": f"/me/messages/{msg_id}"
+                "url": f"/me/messages/{quote(str(msg_id), safe='')}"
             })
 
         try:
@@ -4940,4 +4960,5 @@ def api_download_email_attachment(email_addr, message_id, attachment_id):
     content_type = result.get('content_type', 'application/octet-stream') or 'application/octet-stream'
     response = Response(result.get('content', b''), mimetype=content_type)
     response.headers['Content-Disposition'] = f"attachment; filename*=UTF-8''{encoded_filename}"
+    response.headers['X-Content-Type-Options'] = 'nosniff'
     return response

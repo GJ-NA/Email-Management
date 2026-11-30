@@ -41,7 +41,19 @@ GRAPH_REDIRECT_URI = OAUTH_REDIRECT_URI
 GRAPH_SCOPE = GRAPH_EXTRACT_SCOPE
 
 GRAPH_OAUTH_TASKS: Dict[str, Dict[str, Any]] = {}
+GRAPH_OAUTH_TASKS_LOCK = threading.Lock()
+GRAPH_OAUTH_TASK_TTL_SECONDS = 600
 GRAPH_OAUTH_DONE = object()
+
+
+def prune_graph_oauth_tasks_locked(now: Optional[float] = None) -> None:
+    cutoff = (time.time() if now is None else now) - GRAPH_OAUTH_TASK_TTL_SECONDS
+    for stale_task_id in [
+        task_id
+        for task_id, task_info in GRAPH_OAUTH_TASKS.items()
+        if float(task_info.get('created_at', 0.0) or 0.0) < cutoff
+    ]:
+        GRAPH_OAUTH_TASKS.pop(stale_task_id, None)
 
 
 def normalize_graph_oauth_mode(mode: Any) -> str:
@@ -274,10 +286,14 @@ def extract_graph_refresh_token(
 
         auth_code = None
         for _ in range(15):
-            while resp2.status_code in (301, 302, 303, 307):
+            redirect_hops = 0
+            while resp2.status_code in (301, 302, 303, 307) and redirect_hops < 10:
+                redirect_hops += 1
                 loc = resp2.headers.get("Location", "")
                 if "localhost" in loc:
                     resp2 = make_light_response(loc)
+                    break
+                if not loc:
                     break
                 resp2 = session.get(loc, timeout=30, allow_redirects=False)
 
@@ -348,7 +364,9 @@ def extract_graph_refresh_token(
                     form_data["ucaccept"] = "Yes"
 
                 resp2 = session.post(form_action, data=form_data, timeout=30, allow_redirects=False)
-                while resp2.status_code in (301, 302, 303, 307):
+                post_redirect_hops = 0
+                while resp2.status_code in (301, 302, 303, 307) and post_redirect_hops < 10:
+                    post_redirect_hops += 1
                     loc = resp2.headers.get("Location", "")
                     if "localhost" in loc:
                         resp2 = make_light_response(loc)
@@ -586,6 +604,7 @@ def run_graph_oauth_task(account_id: int, output_queue: "queue.Queue[Dict[str, A
                 client_id,
                 refresh_token,
                 proxy_url=auth_proxy_url,
+                authorizationtype=mode,
                 return_channel=True,
             )
             if isinstance(validation_result, (tuple, list)) and len(validation_result) >= 3:
@@ -667,7 +686,13 @@ def api_graph_extract_token():
 
     mode = normalize_graph_oauth_mode(data.get('mode'))
     task_id = uuid.uuid4().hex
-    GRAPH_OAUTH_TASKS[task_id] = {'account_id': account_id, 'mode': mode}
+    with GRAPH_OAUTH_TASKS_LOCK:
+        prune_graph_oauth_tasks_locked()
+        GRAPH_OAUTH_TASKS[task_id] = {
+            'account_id': account_id,
+            'mode': mode,
+            'created_at': time.time(),
+        }
     return jsonify({
         'success': True,
         'task_id': task_id,
@@ -679,7 +704,9 @@ def api_graph_extract_token():
 @app.route('/api/oauth/graph-extract-token/<task_id>/stream', methods=['GET'])
 @login_required
 def api_graph_extract_token_stream(task_id: str):
-    task = GRAPH_OAUTH_TASKS.pop(task_id, None)
+    with GRAPH_OAUTH_TASKS_LOCK:
+        prune_graph_oauth_tasks_locked()
+        task = GRAPH_OAUTH_TASKS.pop(task_id, None)
     if not task:
         return Response(
             graph_oauth_sse({'type': 'error', 'success': False, 'message': '授权任务不存在或已过期'})

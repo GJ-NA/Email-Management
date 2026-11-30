@@ -300,17 +300,23 @@
             `;
         }
 
+        const uploadAccountPasswordStore = new Map();
+
         function formatUploadAccountPassword(item) {
             if (!item || !item.has_password) {
                 return '-';
             }
             const plainPassword = typeof item.password === 'string' ? item.password : '';
+            const passwordKey = String(item.id ?? '');
+            if (passwordKey) {
+                uploadAccountPasswordStore.set(passwordKey, plainPassword);
+            }
             const maskedPassword = getUploadAccountPasswordMask(item.password_length || plainPassword.length);
             return `
                 <span class="upload-accounts-password" data-password-visible="false">
                     <span class="upload-accounts-password-text upload-accounts-password-mask">${escapeHtml(maskedPassword)}</span>
                     <button class="upload-accounts-password-toggle" type="button"
-                        data-upload-account-password="${escapeHtml(plainPassword)}"
+                        data-upload-account-password-id="${escapeHtml(passwordKey)}"
                         aria-label="显示密码" title="显示密码">
                         ${getUploadAccountEyeIcon(true)}
                     </button>
@@ -342,6 +348,7 @@
         function renderUploadAccountsRows(items) {
             const tbody = document.getElementById('uploadAccountsTableBody');
             if (!tbody) return;
+            uploadAccountPasswordStore.clear();
 
             if (!Array.isArray(items) || items.length === 0) {
                 tbody.innerHTML = '<tr><td colspan="9" class="upload-accounts-empty">暂无数据</td></tr>';
@@ -408,7 +415,7 @@
                         || graphAuthState.running
                         || uploadAccountsState.batchAuthRunning;
                     const authBtn = `<button class="btn btn-sm btn-primary" type="button" style="width: 80px;" ${editDisabled ? 'disabled' : ''} data-graph-auth-account-id="${escapeHtml(String(itemId))}" data-graph-auth-email="${escapeHtml(itemEmail)}" data-graph-auth-password-length="${escapeHtml(String(item.password_length || 0))}">${authBtnLabel}</button>`;
-                    const editBtn = `<button class="btn btn-sm btn-secondary" type="button" ${editDisabled ? 'disabled' : ''} onclick="enterRowEditMode(${escapeHtml(String(itemId))}, '${escapeHtml(itemEmail)}', '${escapeHtml(itemRemark)}')">修改</button>`;
+                    const editBtn = `<button class="btn btn-sm btn-secondary" type="button" ${editDisabled ? 'disabled' : ''} onclick="enterRowEditMode(${Number(itemId)}, '${escapeJs(itemEmail)}', '${escapeJs(itemRemark)}')">修改</button>`;
                     const deleteBtn = `<button class="btn btn-sm btn-danger" type="button" ${editDisabled ? 'disabled' : ''} data-delete-account-id="${escapeHtml(String(itemId))}" data-delete-account-email="${escapeHtml(itemEmail)}">删除</button>`;
                     return `
                         <tr>
@@ -455,7 +462,8 @@
             if (!wrapper || !textEl) return;
 
             const isVisible = wrapper.dataset.passwordVisible === 'true';
-            const plainPassword = button.dataset.uploadAccountPassword || '';
+            const passwordKey = button.dataset.uploadAccountPasswordId || '';
+            const plainPassword = uploadAccountPasswordStore.get(passwordKey) || '';
             const maskedPassword = getUploadAccountPasswordMask(plainPassword.length);
 
             wrapper.dataset.passwordVisible = isVisible ? 'false' : 'true';
@@ -467,7 +475,7 @@
         }
 
         document.addEventListener('click', (event) => {
-            const button = event.target.closest('[data-upload-account-password]');
+            const button = event.target.closest('[data-upload-account-password-id]');
             if (!button) return;
             toggleUploadAccountPasswordVisibility(button);
         });

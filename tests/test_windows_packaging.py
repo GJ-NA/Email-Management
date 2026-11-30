@@ -1,7 +1,56 @@
 from pathlib import Path
+import ast
+import os
+import sys
+from types import SimpleNamespace
+import pytest
 
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
+
+
+def _configure_dll_search_path(platform, prefix, base_prefix):
+    tree = ast.parse((ROOT_DIR / "email_management.spec").read_text(encoding="utf-8"))
+    function = next(
+        node for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name == "configure_windows_dll_search_path"
+    )
+    namespace = {
+        "os": os,
+        "Path": Path,
+        "sys": SimpleNamespace(platform=platform, prefix=str(prefix), base_prefix=str(base_prefix)),
+    }
+    exec(compile(ast.Module(body=[function], type_ignores=[]), "email_management.spec", "exec"), namespace)
+    namespace["configure_windows_dll_search_path"]()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows DLL resolution")
+def test_conda_venv_build_resolves_native_runtime_dlls(tmp_path, monkeypatch):
+    from PyInstaller.depend.bindepend import resolve_library_path
+
+    base = tmp_path / "conda"
+    library = base / "Library" / "bin"
+    library.mkdir(parents=True)
+    # PyInstaller accepts candidates only after validating their PE architecture.
+    pe_bytes = Path(sys.executable).read_bytes()
+    for name in ("sqlite3.dll", "ffi.dll", "libmpdec-4.dll"):
+        (library / name).write_bytes(pe_bytes)
+    monkeypatch.setenv("PATH", "")
+
+    _configure_dll_search_path("win32", tmp_path / "venv", base)
+
+    for name in ("sqlite3.dll", "ffi.dll", "libmpdec-4.dll"):
+        assert Path(resolve_library_path(name)) == library / name
+    assert os.environ["PATH"].split(os.pathsep)[0] == str(library)
+
+
+def test_native_python_and_non_windows_build_keep_search_path(tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", "original-path")
+    _configure_dll_search_path("win32", tmp_path, tmp_path)
+    assert os.environ["PATH"] == "original-path"
+    (tmp_path / "Library" / "bin").mkdir(parents=True)
+    _configure_dll_search_path("darwin", tmp_path, tmp_path)
+    assert os.environ["PATH"] == "original-path"
 
 
 def test_windows_build_script_targets_existing_pyinstaller_spec():

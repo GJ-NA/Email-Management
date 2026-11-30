@@ -1422,6 +1422,7 @@
             // 加载邮件详情
             const container = document.getElementById('emailDetail');
             container.innerHTML = '<div class="loading"><div class="loading-spinner"></div></div>';
+            const detailRequestSeq = (window._emailDetailRequestSeq = (window._emailDetailRequestSeq || 0) + 1);
 
             try {
                 const response = await fetchWithTimeout(
@@ -1431,7 +1432,13 @@
                         timeoutMessage: '加载邮件详情超时，请稍后重试'
                     }
                 );
+                if (detailRequestSeq !== window._emailDetailRequestSeq) {
+                    return;
+                }
                 const data = await response.json();
+                if (detailRequestSeq !== window._emailDetailRequestSeq) {
+                    return;
+                }
 
                 if (data.success) {
                     currentEmailDetail = {
@@ -1477,6 +1484,9 @@
                     }
                 }
             } catch (error) {
+                if (detailRequestSeq !== window._emailDetailRequestSeq) {
+                    return;
+                }
                 const errorMessage = isTimeoutAbortError(error)
                     ? '加载邮件详情超时，请重试'
                     : '网络错误，请重试';
@@ -1568,15 +1578,18 @@
                     let sanitizedBody;
                     if (isTrustedMode) {
                         sanitizedBody = email.body; // 信任模式：不过滤
-                    } else {
+                    } else if (window.DOMPurify && typeof window.DOMPurify.sanitize === 'function') {
                         // 使用 DOMPurify 净化 HTML 内容，防止 XSS 攻击
-                        sanitizedBody = DOMPurify.sanitize(email.body, {
+                        sanitizedBody = window.DOMPurify.sanitize(email.body, {
                             ALLOWED_TAGS: ['a', 'b', 'i', 'u', 'strong', 'em', 'p', 'br', 'div', 'span', 'img', 'table', 'tr', 'td', 'th', 'thead', 'tbody', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'pre', 'code'],
                             ALLOWED_ATTR: ['href', 'src', 'alt', 'title', 'style', 'class', 'width', 'height', 'align', 'border', 'cellpadding', 'cellspacing'],
                             ALLOW_DATA_ATTR: false,
                             FORBID_TAGS: ['script', 'style', 'iframe', 'object', 'embed', 'form', 'input', 'button'],
                             FORBID_ATTR: ['onerror', 'onload', 'onclick', 'onmouseover', 'onfocus', 'onblur']
                         });
+                    } else {
+                        // 离线或 CDN 不可用时降级为纯文本转义，防止未净化 HTML 直接注入
+                        sanitizedBody = `<pre style="white-space:pre-wrap;word-break:break-word;">${escapeHtml(email.body || '')}</pre>`;
                     }
 
                     const htmlContent = `
@@ -1692,9 +1705,10 @@
                 const textContent = emailBody.querySelector('.email-body-text');
 
                 if (iframe) {
-                    // 如果是 HTML 邮件，创建新的 iframe
+                    // 如果是 HTML 邮件，创建新的受沙箱隔离 iframe
                     const newIframe = document.createElement('iframe');
                     newIframe.id = 'fullscreenEmailBodyFrame';
+                    newIframe.setAttribute('sandbox', 'allow-same-origin');
                     newIframe.style.width = '100%';
                     newIframe.style.border = 'none';
                     newIframe.style.backgroundColor = '#ffffff';

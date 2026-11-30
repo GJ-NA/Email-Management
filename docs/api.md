@@ -227,29 +227,11 @@ X-CSRFToken: <csrf-token>
 Cookie: session=<session-cookie>
 ```
 
-### 账号密码二次验证
+### 账号密码查看与更新
 
-`GET /api/accounts/<account_id>` 只返回 `has_password` 和 `has_imap_password` 标记，不返回账号密码或 IMAP 密码明文。需要展示密码时，调用 `POST /api/accounts/<account_id>/secrets` 并在 JSON 请求体中传入当前 Web 登录密码。`field` 可选值为 `password` 或 `imap_password`，用于只获取当前要展示的密码字段；不传 `field` 时兼容返回两个字段：
+`GET /api/accounts/<account_id>` 仅对已登录管理员会话开放，返回账号详情（包含 `has_password`、`has_imap_password` 以及解密后的账号凭据供编辑页默认掩码、按需切换显示），同时写入 `view_account_detail` 审计日志。
 
-```json
-{
-  "password": "web-login-password",
-  "field": "password"
-}
-```
-
-验证成功后返回：
-
-```json
-{
-  "success": true,
-  "secrets": {
-    "password": "account-password"
-  }
-}
-```
-
-更新账号时，如果请求体省略 `password` 或 `imap_password` 字段，后端会保留已有值；只有显式传入该字段时才会更新对应密码。
+更新账号时，如果请求体省略 `password` 或 `imap_password` 字段，后端会保留已有值；只有显式传入该字段时才会更新对应密码。批量导出账号凭据仍需先调用 `POST /api/export/verify` 进行登录密码二次确认。
 
 ### 通用响应约定
 

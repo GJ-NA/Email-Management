@@ -112,6 +112,7 @@ def cloudflare_temp_request(method: str, endpoint: str, jwt: str = None,
         return {'success': False, 'error': '未配置 Cloudflare Worker 域名'}
 
     try:
+        worker_domain = validate_outbound_host(worker_domain, 'Cloudflare Worker 域名')
         url = f"https://{worker_domain}{endpoint}"
         headers = {"Content-Type": "application/json"}
 
@@ -500,6 +501,7 @@ def request_cloudflare_ai_usernames(config: Dict[str, Any], count: int,
     }
 
     try:
+        url = validate_outbound_url(url, 'AI 用户名 API 地址')
         response = requests.post(
             url,
             headers={
@@ -815,7 +817,7 @@ def duckmail_request(method: str, endpoint: str, token: str = None,
                      json_data: dict = None, params: dict = None) -> Optional[Dict]:
     """发送 DuckMail API 请求"""
     try:
-        base_url = get_duckmail_base_url().rstrip('/')
+        base_url = validate_outbound_url(get_duckmail_base_url().rstrip('/'), 'DuckMail API 地址')
         url = f"{base_url}{endpoint}"
         headers = {"Content-Type": "application/json"}
         if token:
@@ -1822,6 +1824,8 @@ def api_import_temp_emails():
                                        (encrypt_data(duckmail_password), 'duckmail', email_addr))
                             db.commit()
                             updated += 1
+                            if existing.get('id'):
+                                tagged_temp_email_ids.append(int(existing['id']))
                         else:
                             if not add_temp_email(
                                 email_addr, provider='duckmail',
@@ -1832,6 +1836,9 @@ def api_import_temp_emails():
                                 skipped += 1
                                 continue
                             added += 1
+                            created_row = get_temp_email_by_address(email_addr)
+                            if created_row and created_row.get('id'):
+                                tagged_temp_email_ids.append(int(created_row['id']))
 
                         # 尝试获取 Token（非阻塞，失败不影响导入）
                         try:
@@ -1903,8 +1910,13 @@ def api_import_temp_emails():
                     existing = get_temp_email_by_address(email_addr)
                     if existing:
                         updated += 1
+                        if existing.get('id'):
+                            tagged_temp_email_ids.append(int(existing['id']))
                     elif add_temp_email(email_addr, provider='gptmail'):
                         added += 1
+                        created_row = get_temp_email_by_address(email_addr)
+                        if created_row and created_row.get('id'):
+                            tagged_temp_email_ids.append(int(created_row['id']))
                     else:
                         skipped += 1
                 else:
@@ -2331,7 +2343,11 @@ def api_test_cloudflare_ai_usernames():
     if count is None:
         return jsonify({'success': False, 'error': f'数量必须在 1-{CLOUDFLARE_BATCH_GENERATE_MAX_COUNT} 之间'})
 
-    config = build_cloudflare_ai_username_config(data, use_saved_secret=True)
+    saved_api_url = str(get_setting('cloudflare_ai_username_api_url', '') or '').strip().rstrip('/')
+    requested_api_url = str(data.get('api_url', '') or '').strip().rstrip('/')
+    has_explicit_api_key = bool(str(data.get('api_key', '') or '').strip())
+    allow_saved_secret = has_explicit_api_key or (not requested_api_url) or (requested_api_url == saved_api_url)
+    config = build_cloudflare_ai_username_config(data, use_saved_secret=allow_saved_secret)
     result = request_cloudflare_ai_usernames(config, count)
     if not result.get('success'):
         return jsonify({'success': False, 'error': result.get('error', 'AI 用户名生成失败')})
@@ -2520,7 +2536,7 @@ def api_get_temp_email_messages(email_addr):
                 'from_address': from_addr,
                 'subject': msg.get('subject', '无主题'),
                 'content': msg.get('text', ''),
-                'html_content': msg.get('html', [''])[0] if isinstance(msg.get('html'), list) else (msg.get('html', '') or ''),
+                'html_content': (msg.get('html')[0] if msg.get('html') else '') if isinstance(msg.get('html'), list) else (msg.get('html', '') or ''),
                 'has_html': bool(msg.get('html')),
                 'timestamp': int(datetime.fromisoformat(msg['createdAt'].replace('Z', '+00:00')).timestamp()) if msg.get('createdAt') else 0
             })
@@ -2635,7 +2651,7 @@ def api_get_temp_email_message_detail(email_addr, message_id):
         if detail:
             from_info = detail.get('from', {})
             from_addr = from_info.get('address', '') if isinstance(from_info, dict) else str(from_info)
-            html_content = detail.get('html', [''])[0] if isinstance(detail.get('html'), list) else (detail.get('html', '') or '')
+            html_content = (detail.get('html')[0] if detail.get('html') else '') if isinstance(detail.get('html'), list) else (detail.get('html', '') or '')
             text_content = detail.get('text', '')
 
             # 更新本地缓存
@@ -2763,7 +2779,7 @@ def api_refresh_temp_email_messages(email_addr):
                     'from_address': from_addr,
                     'subject': msg.get('subject', '无主题'),
                     'content': msg.get('text', ''),
-                    'html_content': msg.get('html', [''])[0] if isinstance(msg.get('html'), list) else (msg.get('html', '') or ''),
+                    'html_content': (msg.get('html')[0] if msg.get('html') else '') if isinstance(msg.get('html'), list) else (msg.get('html', '') or ''),
                     'has_html': bool(msg.get('html')),
                     'timestamp': int(datetime.fromisoformat(msg['createdAt'].replace('Z', '+00:00')).timestamp()) if msg.get('createdAt') else 0
                 })

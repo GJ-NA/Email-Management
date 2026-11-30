@@ -435,7 +435,7 @@ def api_batch_delete_email_shares():
 def view_email_share(token):
     share = get_email_share_row_by_token(token)
     status = get_email_share_status(share or {})
-    account_email = share.get('email') if share else ''
+    account_email = share.get('email') if (share and status == EMAIL_SHARE_STATUS_ACTIVE) else ''
     return render_template(
         'email_share.html',
         share_token=token,

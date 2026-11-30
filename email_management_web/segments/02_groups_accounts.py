@@ -458,12 +458,14 @@ def normalize_account_pagination(limit: Any = None, offset: Any = 0) -> tuple[Op
 
 def normalize_account_sort(sort_by: Any = 'created_at', sort_order: Any = 'desc') -> tuple[str, str]:
     normalized_sort_by = str(sort_by or '').strip().lower()
-    if normalized_sort_by not in {'sort_order', 'created_at', 'email'}:
+    if normalized_sort_by not in {
+        'sort_order', 'created_at', 'email', 'group', 'status', 'last_verify_at'
+    }:
         normalized_sort_by = 'created_at'
 
     normalized_sort_order = str(sort_order or '').strip().lower()
     if normalized_sort_order not in {'asc', 'desc'}:
-        normalized_sort_order = 'desc' if normalized_sort_by == 'created_at' else 'asc'
+        normalized_sort_order = 'desc' if normalized_sort_by in {'created_at', 'last_verify_at'} else 'asc'
 
     return normalized_sort_by, normalized_sort_order
 
@@ -476,13 +478,24 @@ def build_account_order_clause(sort_by: Any = 'created_at', sort_order: Any = 'd
         return f'''
             ORDER BY
                 CASE WHEN COALESCE(a.sort_order, 0) > 0 THEN 0 ELSE 1 END ASC,
-                a.sort_order {direction},
-                a.created_at DESC,
+                CASE WHEN COALESCE(a.sort_order, 0) > 0 THEN a.sort_order ELSE 0 END {direction},
                 a.email COLLATE NOCASE ASC,
                 a.id DESC
         '''
     if normalized_sort_by == 'email':
         return f'ORDER BY a.email COLLATE NOCASE {direction}, a.created_at DESC, a.id DESC'
+    if normalized_sort_by == 'group':
+        return f'ORDER BY COALESCE(g.name, \'\') COLLATE NOCASE {direction}, a.email COLLATE NOCASE ASC, a.id DESC'
+    if normalized_sort_by == 'status':
+        return f'ORDER BY COALESCE(a.status, \'\') COLLATE NOCASE {direction}, a.email COLLATE NOCASE ASC, a.id DESC'
+    if normalized_sort_by == 'last_verify_at':
+        return f'''
+            ORDER BY
+                CASE WHEN a.last_verify_at IS NULL OR a.last_verify_at = '' THEN 1 ELSE 0 END ASC,
+                a.last_verify_at {direction},
+                a.email COLLATE NOCASE ASC,
+                a.id DESC
+        '''
     return f'ORDER BY a.created_at {direction}, a.email COLLATE NOCASE ASC, a.id DESC'
 
 
@@ -573,14 +586,14 @@ def build_account_verify_status_filter_clause(verify_status: Any = 'all') -> tup
     if normalized_status == 'email_ok':
         return '''
             COALESCE(NULLIF(TRIM(a.verify_status), ''), 'unknown') IN
-            ('graph_ok', 'imap_failed', 'imap_ok', 'imap_password_ok', 'both_ok')
+            ('graph_ok', 'imap_failed', 'imap_ok', 'imap_password_ok', 'pop3_password_ok', 'both_ok')
         ''', []
 
     status_groups = {
         'imap_ok': ('imap_ok', 'imap_password_ok'),
         'graph_ok': ('graph_ok', 'imap_failed'),
         'oauth_ok': ('oauth_ok',),
-        'invalid': ('receive_failed', 'oauth_failed', 'imap_password_failed', 'invalid'),
+        'invalid': ('receive_failed', 'oauth_failed', 'imap_password_failed', 'pop3_password_failed', 'invalid'),
     }
     values = status_groups.get(normalized_status, ())
     placeholders = ','.join('?' for _ in values)
@@ -952,9 +965,44 @@ def add_tag(name: str, color: str) -> Optional[int]:
 def delete_tag(tag_id: int) -> bool:
     """删除标签"""
     db = get_db()
+    account_rows = db.execute(
+        'SELECT account_id FROM account_tags WHERE tag_id = ?',
+        (tag_id,)
+    ).fetchall()
     cursor = db.execute('DELETE FROM tags WHERE id = ?', (tag_id,))
+    if cursor.rowcount:
+        for row in account_rows:
+            sync_account_sort_order_with_tags(row['account_id'], db)
     db.commit()
     return cursor.rowcount > 0
+
+
+def get_account_tag_ids(account_id: int, db=None) -> set[int]:
+    database = db or get_db()
+    rows = database.execute(
+        'SELECT tag_id FROM account_tags WHERE account_id = ?',
+        (account_id,)
+    ).fetchall()
+    return {int(row['tag_id']) for row in rows}
+
+
+def sync_account_sort_order_with_tags(account_id: int, db=None) -> None:
+    """仅同步默认排序值（0/1），保留用户手动设置的 >= 2 自定义排序值。"""
+    database = db or get_db()
+    database.execute(
+        '''
+        UPDATE accounts
+        SET sort_order = CASE
+            WHEN EXISTS (
+                SELECT 1 FROM account_tags WHERE account_id = ?
+            ) THEN 1
+            ELSE 0
+        END
+        WHERE id = ?
+          AND COALESCE(sort_order, 0) <= 1
+        ''',
+        (account_id, account_id)
+    )
 
 
 def get_account_tags(account_id: int) -> List[Dict]:
@@ -981,6 +1029,7 @@ def add_account_tag(account_id: int, tag_id: int) -> bool:
             'INSERT OR IGNORE INTO account_tags (account_id, tag_id) VALUES (?, ?)',
             (account_id, tag_id)
         )
+        sync_account_sort_order_with_tags(account_id, db)
         db.commit()
         return True
     except Exception:
@@ -994,6 +1043,7 @@ def remove_account_tag(account_id: int, tag_id: int) -> bool:
         'DELETE FROM account_tags WHERE account_id = ? AND tag_id = ?',
         (account_id, tag_id)
     )
+    sync_account_sort_order_with_tags(account_id, db)
     db.commit()
     return True
 
@@ -1614,6 +1664,12 @@ def add_accounts_bulk(parsed_accounts: List[Dict[str, Any]], group_id: int = 1,
                 for tag_id in normalized_tag_ids
             ]
         )
+        if sort_order is None:
+            placeholders = ','.join('?' * len(added_account_ids))
+            db.execute(
+                f'UPDATE accounts SET sort_order = 1 WHERE id IN ({placeholders})',
+                added_account_ids
+            )
     db.commit()
     return {
         'added_count': len(added_account_ids),
@@ -2110,6 +2166,8 @@ def apply_account_tag_ids(account_id: int, tag_ids: Any = None, db=None) -> int:
             (account_id, tag_id),
         )
         written += int(cursor.rowcount or 0)
+    if written:
+        sync_account_sort_order_with_tags(account_id, database)
     return written
 
 

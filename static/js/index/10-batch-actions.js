@@ -1,4 +1,4 @@
-        /* global accountPaginationState, accountsCache, clearEmailSelection, closeModal, copyTextToClipboard, currentAccount, currentAccountListSource, currentEmailDetail, currentGroupId, deleteAccount, getSelectedForwardChannels, handleApiError, hideModal, invalidateAccountCaches, isTempEmailGroup, loadAccountsByGroup, loadGroups, loadTags, refreshVisibleAccountList, renderEmailList, selectedEmailIds, setModalVisible, showModal, showToast, startSelectedAccountExport, updateBatchActionBar */
+        /* global accountPaginationState, accountsCache, appendRefreshRuntimeLog, clearEmailSelection, closeModal, copyTextToClipboard, currentAccount, currentAccountListSource, currentEmailDetail, currentGroupId, deleteAccount, getSelectedForwardChannels, handleApiError, hideModal, invalidateAccountCaches, isTempEmailGroup, loadAccountsByGroup, loadGroups, loadTags, refreshVisibleAccountList, renderEmailList, selectedEmailIds, setModalVisible, showModal, showToast, startRefreshRuntimeLogSession, startSelectedAccountExport, updateBatchActionBar */
 
         // ==================== 批量操作 ====================
 
@@ -6,6 +6,287 @@
         let accountSelectionAnchorId = null;
         let accountSelectionDragState = null;
         let accountSelectionSuppressClickUntil = 0;
+        const accountBatchProgressState = {
+            active: false,
+            kind: '',
+            label: '',
+            status: 'idle',
+            total: 0,
+            completed: 0,
+            success: 0,
+            failed: 0,
+            skipped: 0,
+            currentEmail: '',
+            source: null,
+        };
+
+        function renderAccountBatchProgress() {
+            const container = document.getElementById('accountBatchStatusProgress');
+            const label = document.getElementById('accountBatchProgressLabel');
+            const count = document.getElementById('accountBatchProgressCount');
+            const bar = document.getElementById('accountBatchProgressBar');
+            const detail = document.getElementById('accountBatchProgressDetail');
+            if (!container || !label || !count || !bar || !detail) {
+                return;
+            }
+
+            const total = Math.max(0, Number(accountBatchProgressState.total) || 0);
+            const completed = Math.min(
+                total || Number.MAX_SAFE_INTEGER,
+                Math.max(0, Number(accountBatchProgressState.completed) || 0),
+            );
+            const percentage = total > 0 ? Math.min(100, Math.round((completed / total) * 100)) : 0;
+            const statusText = accountBatchProgressState.status === 'completed'
+                ? '已完成'
+                : accountBatchProgressState.status === 'stopped'
+                    ? '已停止'
+                    : accountBatchProgressState.status === 'error'
+                        ? '执行失败'
+                        : accountBatchProgressState.label || '处理中';
+            const detailParts = [];
+            if (accountBatchProgressState.currentEmail) {
+                detailParts.push(accountBatchProgressState.currentEmail);
+            }
+            if (accountBatchProgressState.success || accountBatchProgressState.failed || accountBatchProgressState.skipped) {
+                detailParts.push(
+                    `成功 ${accountBatchProgressState.success}`,
+                    `失败 ${accountBatchProgressState.failed}`,
+                    `跳过 ${accountBatchProgressState.skipped}`,
+                );
+            }
+
+            label.textContent = statusText;
+            count.textContent = `${completed} / ${total}`;
+            bar.style.width = `${percentage}%`;
+            bar.parentElement?.setAttribute('aria-valuenow', String(percentage));
+            detail.textContent = detailParts.join(' · ');
+            container.hidden = !accountBatchProgressState.kind;
+
+            const buttonId = accountBatchProgressState.kind === 'verify'
+                ? 'batchVerifyAccountsBtn'
+                : 'batchRefreshTokensBtn';
+            const button = document.getElementById(buttonId);
+            if (button && accountBatchProgressState.active) {
+                setAccountBatchButtonLabel(
+                    button,
+                    `${accountBatchProgressState.label || '处理中'} ${completed}/${total}`,
+                );
+            }
+        }
+
+        function startAccountBatchProgress(kind, total, label) {
+            if (accountBatchProgressState.source) {
+                accountBatchProgressState.source.close();
+            }
+            Object.assign(accountBatchProgressState, {
+                active: true,
+                kind: kind || '',
+                label: label || '处理中',
+                status: 'running',
+                total: Math.max(0, Number(total) || 0),
+                completed: 0,
+                success: 0,
+                failed: 0,
+                skipped: 0,
+                currentEmail: '',
+                source: null,
+            });
+            renderAccountBatchProgress();
+        }
+
+        function updateAccountBatchProgress(data = {}) {
+            const total = Number(data.total);
+            const completed = Number(data.processed_count ?? data.completed);
+            if (Number.isFinite(total) && total >= 0) {
+                accountBatchProgressState.total = Math.max(accountBatchProgressState.total, total);
+            }
+            if (Number.isFinite(completed) && completed >= 0) {
+                accountBatchProgressState.completed = Math.max(accountBatchProgressState.completed, completed);
+            } else if (data.type === 'account_result') {
+                accountBatchProgressState.completed = Math.max(
+                    accountBatchProgressState.completed,
+                    accountBatchProgressState.success + accountBatchProgressState.failed,
+                );
+            }
+            for (const [key, sourceKey] of [
+                ['success', 'success_count'],
+                ['failed', 'failed_count'],
+                ['skipped', 'skipped_count'],
+            ]) {
+                const value = Number(data[sourceKey]);
+                if (Number.isFinite(value) && value >= 0) {
+                    accountBatchProgressState[key] = value;
+                }
+            }
+            if (data.email) {
+                accountBatchProgressState.currentEmail = String(data.email);
+            }
+            renderAccountBatchProgress();
+        }
+
+        function finishAccountBatchProgress(status = 'completed', data = {}) {
+            updateAccountBatchProgress(data);
+            accountBatchProgressState.active = false;
+            accountBatchProgressState.status = status;
+            if (status === 'completed' && accountBatchProgressState.total > 0) {
+                accountBatchProgressState.completed = accountBatchProgressState.total;
+            }
+            renderAccountBatchProgress();
+        }
+
+        function clearAccountBatchProgress() {
+            if (accountBatchProgressState.source) {
+                accountBatchProgressState.source.close();
+            }
+            Object.assign(accountBatchProgressState, {
+                active: false,
+                kind: '',
+                label: '',
+                status: 'idle',
+                total: 0,
+                completed: 0,
+                success: 0,
+                failed: 0,
+                skipped: 0,
+                currentEmail: '',
+                source: null,
+            });
+            renderAccountBatchProgress();
+        }
+
+        function isAccountBatchProgressActive() {
+            return accountBatchProgressState.active;
+        }
+
+        async function runSelectedAccountRefreshProgress(streamUrl) {
+            if (typeof startRefreshRuntimeLogSession === 'function') {
+                startRefreshRuntimeLogSession(
+                    '正在准备批量刷新任务',
+                    '已提交批量刷新任务',
+                    '批量刷新已建立进度连接',
+                );
+            }
+            return new Promise((resolve, reject) => {
+                const source = new EventSource(streamUrl);
+                accountBatchProgressState.source = source;
+                let settled = false;
+
+                const settle = (result, error = null) => {
+                    if (settled) {
+                        return;
+                    }
+                    settled = true;
+                    source.close();
+                    if (accountBatchProgressState.source === source) {
+                        accountBatchProgressState.source = null;
+                    }
+                    if (error) {
+                        reject(error);
+                    } else {
+                        resolve(result);
+                    }
+                };
+
+                source.onmessage = event => {
+                    let data;
+                    try {
+                        data = JSON.parse(event.data);
+                    } catch (error) {
+                        if (typeof appendRefreshRuntimeLog === 'function') {
+                            appendRefreshRuntimeLog('error', '日志解析失败', error.message || '收到无法解析的刷新事件');
+                        }
+                        settle(null, error);
+                        return;
+                    }
+
+                    if (data.type === 'start') {
+                        if (typeof appendRefreshRuntimeLog === 'function') {
+                            appendRefreshRuntimeLog('info', '任务开始', `本次共需处理 ${data.total || 0} 个账号`);
+                            updateRefreshLogSummary(`任务运行中：0 / ${data.total || 0}`);
+                        }
+                        updateAccountBatchProgress(data);
+                        return;
+                    }
+                    if (data.type === 'progress') {
+                        if (typeof appendRefreshRuntimeLog === 'function') {
+                            appendRefreshRuntimeLog(
+                                'info',
+                                `开始刷新 ${data.email || '-'}`,
+                                `进度 ${data.current || 0}/${data.total || 0}`,
+                            );
+                            updateRefreshLogSummary(`任务运行中：${Math.max(0, Number(data.current || 0) - 1)} / ${data.total || 0}`);
+                        }
+                        updateAccountBatchProgress(data);
+                        return;
+                    }
+                    if (data.type === 'account_result') {
+                        if (typeof appendRefreshRuntimeLog === 'function') {
+                            appendRefreshRuntimeLog(
+                                data.status === 'failed' ? 'error' : 'success',
+                                `${data.email || '-'} ${data.status === 'failed' ? '刷新失败' : '刷新成功'}`,
+                                data.error_message || `累计成功 ${data.success_count || 0}，失败 ${data.failed_count || 0}`,
+                            );
+                            updateRefreshLogSummary(`任务运行中：${data.processed_count || 0} / ${data.total || 0}`);
+                        }
+                        updateAccountBatchProgress(data);
+                        return;
+                    }
+                    if (data.type === 'delay') {
+                        if (typeof appendRefreshRuntimeLog === 'function') {
+                            appendRefreshRuntimeLog(
+                                'warn',
+                                '等待下一批',
+                                `等待 ${Number(data.seconds || 0)} 秒后继续`,
+                            );
+                            updateRefreshLogSummary(`任务运行中：${accountBatchProgressState.completed} / ${accountBatchProgressState.total}，等待 ${Number(data.seconds || 0)} 秒`);
+                        }
+                        updateAccountBatchProgress({
+                            ...data,
+                            email: `等待 ${Number(data.seconds || 0)} 秒后继续`,
+                        });
+                        return;
+                    }
+                    if (data.type === 'complete') {
+                        if (typeof appendRefreshRuntimeLog === 'function') {
+                            appendRefreshRuntimeLog(
+                                Number(data.failed_count || 0) > 0 ? 'warn' : 'success',
+                                '任务完成',
+                                `成功 ${data.success_count || 0}，失败 ${data.failed_count || 0}`,
+                            );
+                            updateRefreshLogSummary(`任务已完成：${Number(data.success_count || 0) + Number(data.failed_count || 0)} / ${data.total || 0}`);
+                        }
+                        finishAccountBatchProgress('completed', data);
+                        settle(data);
+                        return;
+                    }
+                    if (data.type === 'stopped') {
+                        if (typeof appendRefreshRuntimeLog === 'function') {
+                            appendRefreshRuntimeLog('warn', '任务已停止', data.message || '批量刷新任务已停止');
+                            updateRefreshLogSummary(`任务已停止：已处理 ${data.processed_count || 0} / ${data.total || 0}`);
+                        }
+                        finishAccountBatchProgress('stopped', data);
+                        settle(data);
+                        return;
+                    }
+                    if (data.type === 'conflict' || data.type === 'error') {
+                        if (typeof appendRefreshRuntimeLog === 'function') {
+                            appendRefreshRuntimeLog('error', '任务执行失败', data.message || '批量刷新任务执行失败');
+                            updateRefreshLogSummary('任务执行失败');
+                        }
+                        finishAccountBatchProgress('error', data);
+                        settle(data);
+                    }
+                };
+                source.onerror = () => {
+                    const error = new Error('批量刷新进度连接中断');
+                    if (typeof appendRefreshRuntimeLog === 'function') {
+                        appendRefreshRuntimeLog('error', '连接中断', error.message);
+                        updateRefreshLogSummary('连接已中断');
+                    }
+                    settle(null, error);
+                };
+            });
+        }
 
         function toggleAccountFilterMenu(event) {
             event?.stopPropagation();
@@ -291,6 +572,7 @@
             const filterSelectionCount = document.getElementById('accountFilterSelectionCount');
             const filterEmptyState = document.getElementById('accountFilterEmptyState');
             const filterSelectedSummary = document.getElementById('accountFilterSelectedSummary');
+            const batchSelectedSummary = document.getElementById('accountBatchSelectedSummary');
             const countSpan = document.getElementById('selectedCount');
             const selectAllBtn = document.getElementById('accountSelectAllBtn');
             const batchRefreshBtn = document.getElementById('batchRefreshTokensBtn');
@@ -329,6 +611,11 @@
             }
             if (filterSelectedSummary) {
                 filterSelectedSummary.textContent = checked.length > 0
+                    ? `已选 ${checked.length} 项`
+                    : '未选择邮箱';
+            }
+            if (batchSelectedSummary) {
+                batchSelectedSummary.textContent = checked.length > 0
                     ? `已选 ${checked.length} 项`
                     : '未选择邮箱';
             }
@@ -884,8 +1171,10 @@
             btn.dataset.loading = 'true';
             setAccountBatchButtonLabel(btn, '刷新中...');
 
+            startAccountBatchProgress('refresh', refreshableCount, '刷新 Token');
+
             try {
-                const response = await fetch('/api/accounts/refresh-selected', {
+                const response = await fetch('/api/accounts/refresh-selected-stream', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ account_ids: accountIds })
@@ -893,13 +1182,36 @@
                 const data = await response.json();
 
                 if (!data.success) {
+                    finishAccountBatchProgress('error', data);
                     handleApiError(data, '批量刷新失败');
                     return;
                 }
+                if (!data.stream_url) {
+                    const streamError = { success: false, error: '刷新任务缺少进度地址' };
+                    finishAccountBatchProgress('error', streamError);
+                    handleApiError(streamError, '批量刷新失败');
+                    return;
+                }
 
-                const toastType = data.failed_count > 0 || data.skipped_count > 0 ? 'warning' : 'success';
+                const result = await runSelectedAccountRefreshProgress(data.stream_url);
+                const successCount = Number(result?.success_count || 0);
+                const failedCount = Number(result?.failed_count || 0);
+                const skippedCount = Number(result?.skipped_count || 0);
+                if (result?.type === 'error' || result?.type === 'conflict') {
+                    showToast(result.message || '批量刷新失败', 'error');
+                    return;
+                }
+                if (result?.type === 'stopped') {
+                    showToast(
+                        `批量刷新已停止：成功 ${successCount}，失败 ${failedCount}`,
+                        'warning'
+                    );
+                    return;
+                }
+
+                const toastType = failedCount > 0 || skippedCount > 0 ? 'warning' : 'success';
                 showToast(
-                    `批量刷新完成：成功 ${data.success_count}，失败 ${data.failed_count}，跳过 ${data.skipped_count}`,
+                    `批量刷新完成：成功 ${successCount}，失败 ${failedCount}，跳过 ${skippedCount}`,
                     toastType
                 );
 
@@ -914,6 +1226,9 @@
                     await refreshVisibleAccountList(true);
                 }
             } catch (error) {
+                finishAccountBatchProgress('error', {
+                    error: error?.message || '批量刷新请求失败',
+                });
                 showToast('批量刷新请求失败', 'error');
             } finally {
                 btn.dataset.loading = 'false';

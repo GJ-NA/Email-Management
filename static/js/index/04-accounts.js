@@ -355,6 +355,7 @@
 
             pendingExportGroupIds = groupIds;
             pendingExportAccountIds = [];
+            pendingExportUploadAccountIds = [];
 
             // 显示密码确认对话框
             hideExportModal();
@@ -373,6 +374,7 @@
 
             pendingExportGroupIds = [];
             pendingExportAccountIds = normalizedIds;
+            pendingExportUploadAccountIds = [];
             pendingExportUploadAccountIds = [];
             showExportVerifyModal();
         }
