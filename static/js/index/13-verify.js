@@ -95,9 +95,11 @@ async function verifySelectedAccounts() {
                     },
                 );
                 const permanentFailed = Math.max(0, failed - networkErrors);
+                const recovered = Number(status.recheck_recovered_count || 0);
+                const recoveredSuffix = recovered > 0 ? `（复核恢复 ${recovered}）` : '';
                 const networkSuffix = networkErrors > 0 ? `，网络异常 ${networkErrors}` : '';
                 const summaryPrefix = status.status === 'stopped' ? '验活已停止' : '验活完成';
-                showToast(`${summaryPrefix}：有效 ${ok}，失效 ${permanentFailed}${networkSuffix}`, failed || status.status === 'stopped' ? 'warning' : 'success');
+                showToast(`${summaryPrefix}：有效 ${ok}${recoveredSuffix}，失效 ${permanentFailed}${networkSuffix}`, failed || status.status === 'stopped' ? 'warning' : 'success');
                 finished = true;
                 if (typeof refreshVisibleAccountList === 'function') {
                     await refreshVisibleAccountList(true);

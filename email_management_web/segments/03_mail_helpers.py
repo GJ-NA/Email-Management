@@ -379,15 +379,16 @@ def is_permanent_mail_auth_error(error_value: Any) -> bool:
         'invalid_grant',
         'aadsts70000',
         'aadsts70008',
+        'aadsts700082',
         'aadsts50076',
+        'aadsts50079',
         'aadsts50126',
         'aadsts50057',
         'service abuse mode',
         'account is locked',
         'suspended',
         'unauthorized_client',
-        'authentication failed',
-        'login failed',
+        'invalid_client',
     ))
 
 
@@ -418,7 +419,17 @@ def is_transient_mail_error(error_value: Any) -> bool:
         '代理',
         '429',
         'too many requests',
+        'throttl',
+        'concurrency',
+        'rate limit',
         'temporarily unavailable',
+        'service unavailable',
+        'serviceunavailable',
+        'internalservererror',
+        'generalexception',
+        'not connected',
+        'try again',
+        '500',
         '502',
         '503',
         '504',
@@ -429,6 +440,10 @@ def is_transient_mail_error(error_value: Any) -> bool:
         'name or service not known',
         'winerror 10054',
         'winerror 10060',
+        'authenticate failed',
+        'email_fetch_failed',
+        'imap_fetch_failed',
+        'imap_auth_failed',
     ))
 
 

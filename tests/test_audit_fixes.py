@@ -899,6 +899,10 @@ class AuditFixesFrontendContractsTests(unittest.TestCase):
             self.assertEqual(by_id[id_net]['verify_status'], 'graph_ok')
             self.assertEqual(by_id[id_perm]['verify_status'], 'oauth_failed')
             self.assertEqual(task['network_error_count'], 0)
+            self.assertEqual(task['recheck_recovered_count'], 1)
+            # Microsoft IMAP throttling ("AUTHENTICATE failed") must NOT be misclassified as permanent
+            self.assertFalse(email_management.is_permanent_mail_auth_error('IMAP: AUTHENTICATE failed'))
+            self.assertTrue(email_management.is_transient_mail_error('IMAP: AUTHENTICATE failed'))
         finally:
             with email_management.verify_tasks_lock:
                 email_management.verify_tasks.pop(task_id, None)
