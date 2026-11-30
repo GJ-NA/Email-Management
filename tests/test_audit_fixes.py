@@ -1008,6 +1008,69 @@ class AuditFixesFrontendContractsTests(unittest.TestCase):
             ['socks5h://127.0.0.1:10001', 'socks5h://127.0.0.1:10002', email_management.DIRECT_PROXY_SENTINEL],
         )
 
+    def test_outlook_imap_batches_fetch_and_strips_html_head_for_otp_preview(self):
+        html_raw = (
+            b'From: ChatGPT <noreply@tm.openai.com>\r\n'
+            b'To: user@outlook.com\r\n'
+            b'Subject: Your temporary ChatGPT verification code\r\n'
+            b'Content-Type: text/html; charset="utf-8"\r\n\r\n'
+            b'<html><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8">'
+            b'<title>Your temporary ChatGPT verification code</title>'
+            b'<style>.hidden{display:none}</style></head>'
+            b'<body><div>&#8203;Enter this temporary verification code to continue: '
+            b'<strong>721358</strong>&nbsp;Please ignore this email.</div></body></html>'
+        )
+        msg = email_management.email.message_from_bytes(html_raw)
+        preview = email_management.build_email_body_preview(msg)
+        self.assertNotIn('<html', preview.lower())
+        self.assertNotIn('<meta', preview.lower())
+        self.assertIn('721358', preview)
+        self.assertTrue(preview.startswith('Enter this temporary verification code to continue: 721358'))
+
+        fetch_calls = []
+
+        class FakeBatchImap:
+            def authenticate(self, *_args, **_kwargs):
+                return 'OK', [b'']
+
+            def select(self, *_args, **_kwargs):
+                return 'OK', [b'2']
+
+            def search(self, *_args, **_kwargs):
+                return 'OK', [b'1 2']
+
+            def fetch(self, msg_set, query):
+                fetch_calls.append((msg_set, query))
+                return 'OK', [
+                    (b'1 (INTERNALDATE "24-Nov-2026 13:20:00 +0000" RFC822 {100})', html_raw),
+                    b')',
+                    (b'2 (INTERNALDATE "24-Nov-2026 13:23:00 +0000" RFC822 {100})', html_raw),
+                    b')',
+                ]
+
+            def logout(self):
+                return 'BYE', [b'']
+
+        with patch.object(
+            email_management,
+            'get_access_token_imap_result',
+            return_value={'success': True, 'access_token': 'tok'},
+        ), patch.object(
+            email_management,
+            'create_imap_connection',
+            return_value=FakeBatchImap(),
+        ):
+            res = email_management.get_emails_imap_with_server(
+                'user@outlook.com', 'cid', 'rt', folder='inbox', skip=0, top=20
+            )
+
+        self.assertTrue(res['success'])
+        self.assertEqual(len(fetch_calls), 1)
+        self.assertEqual(fetch_calls[0][0], b'2,1')
+        self.assertEqual(len(res['emails']), 2)
+        self.assertIn('721358', res['emails'][0]['body_preview'])
+        self.assertNotIn('<head', res['emails'][0]['body_preview'].lower())
+
 
 if __name__ == '__main__':
     unittest.main()

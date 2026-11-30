@@ -1458,6 +1458,41 @@ def get_emails_imap(account: str, client_id: str, refresh_token: str, folder: st
     )
 
 
+def _parse_imap_batch_fetch_items(msg_data: Any) -> Dict[str, tuple[Any, bytes]]:
+    """解析单次批量 IMAP FETCH 返回的多封 (msg_id -> (meta, raw_bytes)) 映射。"""
+    parsed: Dict[str, tuple[Any, bytes]] = {}
+    for entry in msg_data or []:
+        if not (isinstance(entry, tuple) and len(entry) >= 2):
+            continue
+        meta, raw_bytes = entry[0], entry[1]
+        if not isinstance(raw_bytes, (bytes, bytearray)):
+            continue
+        meta_text = (
+            meta.decode('utf-8', errors='ignore')
+            if isinstance(meta, (bytes, bytearray))
+            else str(meta or '')
+        )
+        match = re.match(r'\s*(\d+)\b', meta_text)
+        if not match:
+            continue
+        parsed[match.group(1)] = (meta, bytes(raw_bytes))
+    return parsed
+
+
+def _build_outlook_imap_email_item(msg_id_str: str, fetch_meta: Any, raw_email: bytes) -> Dict[str, Any]:
+    internal_date = extract_imap_internaldate(fetch_meta)
+    msg = email.message_from_bytes(raw_email)
+    return {
+        'id': msg_id_str,
+        'subject': decode_header_value(msg.get("Subject", "无主题")),
+        'from': decode_header_value(msg.get("From", "未知发件人")),
+        'to': decode_header_value(msg.get("To", "")),
+        'date': internal_date or msg.get("Date", "未知时间"),
+        'id_mode': 'sequence',
+        'body_preview': build_email_body_preview(msg),
+    }
+
+
 def get_emails_imap_with_server(account: str, client_id: str, refresh_token: str, folder: str = 'inbox',
                                 skip: int = 0, top: int = 20, server: str = IMAP_SERVER_NEW,
                                 proxy_url: str = None,
@@ -1515,26 +1550,40 @@ def get_emails_imap_with_server(account: str, client_id: str, refresh_token: str
         paged_ids = message_ids[start_idx:end_idx][::-1]  # 倒序，最新的在前
 
         emails = []
-        for msg_id in paged_ids:
+        batch_map: Dict[str, tuple[Any, bytes]] = {}
+        if len(paged_ids) > 1:
             try:
-                status, msg_data = connection.fetch(msg_id, '(INTERNALDATE RFC822)')
-                if status == 'OK' and msg_data and msg_data[0]:
-                    raw_email = msg_data[0][1]
-                    internal_date = extract_imap_internaldate(msg_data[0][0])
-                    msg = email.message_from_bytes(raw_email)
-                    body_preview = get_email_body(msg)
-
-                    emails.append({
-                        'id': msg_id.decode() if isinstance(msg_id, bytes) else str(msg_id),
-                        'subject': decode_header_value(msg.get("Subject", "无主题")),
-                        'from': decode_header_value(msg.get("From", "未知发件人")),
-                        'to': decode_header_value(msg.get("To", "")),
-                        'date': internal_date or msg.get("Date", "未知时间"),
-                        'id_mode': 'sequence',
-                        'body_preview': body_preview[:200] + "..." if len(body_preview) > 200 else body_preview
-                    })
+                seq_set = b','.join(
+                    mid if isinstance(mid, bytes) else str(mid).encode('ascii')
+                    for mid in paged_ids
+                )
+                batch_status, batch_data = connection.fetch(seq_set, '(INTERNALDATE RFC822)')
+                if batch_status == 'OK' and batch_data:
+                    batch_map = _parse_imap_batch_fetch_items(batch_data)
             except Exception:
-                continue
+                batch_map = {}
+
+        if batch_map:
+            for msg_id in paged_ids:
+                msg_id_str = msg_id.decode() if isinstance(msg_id, bytes) else str(msg_id)
+                fetched = batch_map.get(msg_id_str)
+                if not fetched:
+                    continue
+                try:
+                    emails.append(_build_outlook_imap_email_item(msg_id_str, fetched[0], fetched[1]))
+                except Exception:
+                    continue
+        else:
+            for msg_id in paged_ids:
+                try:
+                    status, msg_data = connection.fetch(msg_id, '(INTERNALDATE RFC822)')
+                    if status == 'OK' and msg_data and msg_data[0]:
+                        msg_id_str = msg_id.decode() if isinstance(msg_id, bytes) else str(msg_id)
+                        emails.append(
+                            _build_outlook_imap_email_item(msg_id_str, msg_data[0][0], msg_data[0][1])
+                        )
+                except Exception:
+                    continue
 
         emails.sort(key=lambda item: parse_email_datetime(item.get('date')) or datetime.min, reverse=True)
         return {"success": True, "emails": emails}
@@ -1838,11 +1887,35 @@ def extract_imap_internaldate(fetch_metadata: Any) -> str:
 def strip_html_content(html_text: str) -> str:
     if not html_text:
         return ''
-    text = re.sub(r'(?is)<script.*?>.*?</script>', ' ', html_text)
+    text = re.sub(r'(?is)<head.*?>.*?</head>', ' ', html_text)
+    text = re.sub(r'(?is)<script.*?>.*?</script>', ' ', text)
     text = re.sub(r'(?is)<style.*?>.*?</style>', ' ', text)
+    text = re.sub(r'(?s)<!--.*?-->', ' ', text)
     text = re.sub(r'(?s)<[^>]+>', ' ', text)
+    text = html.unescape(text)
+    text = re.sub(r'[\u200b-\u200f\u202a-\u202e\ufeff\u00ad\u034f\u200c\u200d]+', ' ', text)
     text = re.sub(r'\s+', ' ', text)
     return text.strip()
+
+
+def build_email_body_preview(msg, max_length: int = 260) -> str:
+    """从 MIME 邮件构建纯文本列表预览，避免 HTML 源码截断正文导致验证码识别失效。"""
+    body_text, body_html = extract_text_and_html(msg)
+    plain_candidate = re.sub(r'[\u200b-\u200f\u202a-\u202e\ufeff\u00ad\u034f\u200c\u200d]+', ' ', body_text or '')
+    plain_candidate = re.sub(r'\s+', ' ', plain_candidate).strip()
+    if plain_candidate and re.search(r'(?i)<(?:!doctype|html|head|body|table|div|p|br|meta|style)\b', plain_candidate):
+        plain_candidate = strip_html_content(plain_candidate)
+    preview_source = plain_candidate or strip_html_content(body_html)
+    if not preview_source:
+        fallback_raw = get_email_body(msg)
+        preview_source = (
+            strip_html_content(fallback_raw)
+            if '<' in fallback_raw
+            else re.sub(r'\s+', ' ', fallback_raw).strip()
+        )
+    if len(preview_source) > max_length:
+        return preview_source[:max_length] + '...'
+    return preview_source
 
 
 def extract_text_and_html(msg) -> tuple[str, str]:
@@ -2262,9 +2335,7 @@ def get_emails_pop3(email_addr: str, pop3_password: str, pop3_host: str,
             try:
                 raw_email = retrieve_pop3_message(mail, ref['number'])
                 msg = email.message_from_bytes(raw_email)
-                body_text, body_html = extract_text_and_html(msg)
-                preview_source = body_text or strip_html_content(body_html)
-                preview = preview_source[:200] + ('...' if len(preview_source) > 200 else '')
+                preview = build_email_body_preview(msg)
                 emails_data.append({
                     'id': str(ref['id']),
                     'subject': decode_header_value(msg.get('Subject', '无主题')),
@@ -3416,9 +3487,7 @@ def get_emails_imap_generic(email_addr: str, imap_password: str, imap_host: str,
                 internal_date = extract_imap_internaldate(fetch_response_text)
 
                 msg = email.message_from_bytes(raw_email)
-                body_text, body_html = extract_text_and_html(msg)
-                preview_source = body_text or strip_html_content(body_html)
-                preview = preview_source[:200] + ('...' if len(preview_source) > 200 else '')
+                preview = build_email_body_preview(msg)
                 emails_data.append({
                     'id': uid.decode('utf-8', errors='ignore') if isinstance(uid, (bytes, bytearray)) else str(uid),
                     'subject': decode_header_value(msg.get('Subject', '无主题')),
