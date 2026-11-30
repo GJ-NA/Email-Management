@@ -132,6 +132,7 @@ def load_verify_accounts(account_ids: List[int]) -> List[Dict[str, Any]]:
             account_dict['proxy_url'] = resolved_proxy.get('proxy_url', '') or ''
             account_dict['fallback_proxy_url_1'] = resolved_proxy.get('fallback_proxy_url_1', '') or ''
             account_dict['fallback_proxy_url_2'] = resolved_proxy.get('fallback_proxy_url_2', '') or ''
+            account_dict['fallback_proxy_urls'] = extract_resolved_proxy_failover_urls(resolved_proxy)
             account_dict['_proxy_resolved'] = True
             accounts.append(account_dict)
         return sorted(accounts, key=lambda row: order.get(row['id'], 999999))
@@ -159,10 +160,13 @@ def verify_one_account(account: Dict[str, Any], probe_imap: bool) -> Dict[str, A
 
     if account.get('_proxy_resolved'):
         proxy_url = str(account.get('proxy_url') or '').strip()
-        fallback_proxy_urls = [
-            str(account.get('fallback_proxy_url_1') or '').strip(),
-            str(account.get('fallback_proxy_url_2') or '').strip(),
-        ]
+        if isinstance(account.get('fallback_proxy_urls'), list):
+            fallback_proxy_urls = [str(item or '').strip() for item in account['fallback_proxy_urls']]
+        else:
+            fallback_proxy_urls = [
+                str(account.get('fallback_proxy_url_1') or '').strip(),
+                str(account.get('fallback_proxy_url_2') or '').strip(),
+            ]
     else:
         expanded_proxy = expand_proxy_config(
             {
@@ -173,10 +177,7 @@ def verify_one_account(account: Dict[str, Any], probe_imap: bool) -> Dict[str, A
             email,
         )
         proxy_url = expanded_proxy.get('proxy_url', '') or ''
-        fallback_proxy_urls = [
-            expanded_proxy.get('fallback_proxy_url_1', '') or '',
-            expanded_proxy.get('fallback_proxy_url_2', '') or '',
-        ]
+        fallback_proxy_urls = extract_resolved_proxy_failover_urls(expanded_proxy)
 
     account_type = normalize_mail_account_type(
         account.get('account_type'), account.get('provider', ''), account.get('email', '')

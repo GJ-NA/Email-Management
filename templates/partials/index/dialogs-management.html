@@ -566,9 +566,9 @@
             <div class="modal-body">
                 <div class="form-group">
                     <label class="form-label">账号代理</label>
-                    <input type="text" class="form-input" id="batchProxyUrl"
-                        placeholder="socks5://host:port、http://host:port 或 direct">
-                    <div class="form-hint">应用到已勾选账号；留空并提交会清空账号级代理，改为继承分组代理。支持 <code>{mail}</code> 占位符。建议优先使用 <code>socks5h://</code>：IMAP 令牌请求仅支持 HTTPS CONNECT / SOCKS5 代理，普通 HTTP 代理不可用。</div>
+                    <textarea class="form-input" id="batchProxyUrl" rows="3"
+                        placeholder="socks5h://127.0.0.1:10001&#10;socks5h://127.0.0.1:10002（可填多行，每行一个出口）"></textarea>
+                    <div class="form-hint">应用到已勾选账号；留空并提交会清空账号级代理，改为继承分组代理。支持多行代理池（按邮箱稳定哈希分流，同池自动互备）和 <code>{mail}</code> 占位符，建议优先使用 <code>socks5h://</code>。</div>
                 </div>
                 <div class="form-group">
                     <label class="form-label">回退代理 1</label>

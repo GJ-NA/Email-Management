@@ -1267,6 +1267,45 @@ def resolve_account_for_email_api(email_addr: str) -> Optional[Dict]:
 
 
 PROXY_MAIL_PLACEHOLDER = '{mail}'
+PROXY_POOL_INLINE_SPLIT_RE = re.compile(
+    r'\s*[,;]\s*(?=(?:https?|socks[45]h?)://|direct\b|直连)',
+    re.IGNORECASE,
+)
+
+
+def parse_proxy_pool_entries(raw_value: Any) -> List[str]:
+    """解析代理池配置：支持多行（每行一个代理）或同行的逗号/分号分隔列表，按顺序去重。"""
+    text = str(raw_value or '').strip()
+    if not text:
+        return []
+    entries: List[str] = []
+    seen = set()
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith('#'):
+            continue
+        for part in PROXY_POOL_INLINE_SPLIT_RE.split(line):
+            candidate = part.strip()
+            if not candidate or candidate in seen:
+                continue
+            seen.add(candidate)
+            entries.append(candidate)
+    return entries
+
+
+def select_sticky_proxy_from_pool(entries: List[str], email: Any = None) -> tuple[str, List[str]]:
+    """按邮箱稳定哈希分配主代理，并返回按旋转顺序排列的同池互备代理列表。"""
+    if not entries:
+        return '', []
+    if len(entries) == 1:
+        return entries[0], []
+    email_key = str(email or '').strip().lower()
+    if email_key:
+        digest = hashlib.sha256(email_key.encode('utf-8')).hexdigest()
+        index = int(digest[:8], 16) % len(entries)
+    else:
+        index = 0
+    return entries[index], entries[index + 1:] + entries[:index]
 
 
 def build_proxy_mail_placeholder_value(email: Any) -> str:
@@ -1289,13 +1328,60 @@ def expand_proxy_url_template(url: Any, email: Any = None) -> str:
     return value.replace(PROXY_MAIL_PLACEHOLDER, build_proxy_mail_placeholder_value(email_str))
 
 
-def expand_proxy_config(proxy_config: Optional[Dict[str, str]], email: Any = None) -> Dict[str, str]:
+def _expand_proxy_pool_field(raw_value: Any, email: Any = None) -> List[str]:
+    expanded: List[str] = []
+    seen = set()
+    for entry in parse_proxy_pool_entries(raw_value):
+        resolved = expand_proxy_url_template(entry, email)
+        if not resolved or resolved in seen:
+            continue
+        seen.add(resolved)
+        expanded.append(resolved)
+    return expanded
+
+
+def expand_proxy_config(proxy_config: Optional[Dict[str, str]], email: Any = None) -> Dict[str, Any]:
     config = proxy_config or get_empty_proxy_config()
+    primary_entries = _expand_proxy_pool_field(config.get('proxy_url', ''), email)
+    primary_proxy, pool_fallbacks = select_sticky_proxy_from_pool(primary_entries, email)
+
+    raw_fb1 = config.get('fallback_proxy_url_1', '')
+    raw_fb2 = config.get('fallback_proxy_url_2', '')
+    fb1_entries = _expand_proxy_pool_field(raw_fb1, email)
+    fb2_entries = _expand_proxy_pool_field(raw_fb2, email)
+    fb1_value = fb1_entries[0] if len(fb1_entries) == 1 else expand_proxy_url_template(raw_fb1, email)
+    fb2_value = fb2_entries[0] if len(fb2_entries) == 1 else expand_proxy_url_template(raw_fb2, email)
+
+    combined_fallbacks: List[str] = []
+    seen = {primary_proxy} if primary_proxy else set()
+    for candidate in pool_fallbacks + fb1_entries + fb2_entries:
+        if not candidate or candidate in seen:
+            continue
+        seen.add(candidate)
+        combined_fallbacks.append(candidate)
+
     return {
-        'proxy_url': expand_proxy_url_template(config.get('proxy_url', ''), email),
-        'fallback_proxy_url_1': expand_proxy_url_template(config.get('fallback_proxy_url_1', ''), email),
-        'fallback_proxy_url_2': expand_proxy_url_template(config.get('fallback_proxy_url_2', ''), email),
+        'proxy_url': primary_proxy,
+        'fallback_proxy_url_1': fb1_value,
+        'fallback_proxy_url_2': fb2_value,
+        'pool_fallback_urls': pool_fallbacks,
+        'fallback_proxy_urls': combined_fallbacks,
     }
+
+
+def extract_resolved_proxy_failover_urls(proxy_config: Optional[Dict[str, Any]]) -> List[str]:
+    """从已解析代理配置提取回退代理列表（多代理池时包含同池其他出口 + 显式回退）。"""
+    config = proxy_config or {}
+    if config.get('pool_fallback_urls'):
+        return list(config.get('fallback_proxy_urls') or [])
+    fb1_entries = parse_proxy_pool_entries(config.get('fallback_proxy_url_1', ''))
+    fb2_entries = parse_proxy_pool_entries(config.get('fallback_proxy_url_2', ''))
+    if len(fb1_entries) > 1 or len(fb2_entries) > 1:
+        return list(config.get('fallback_proxy_urls') or [])
+    return [
+        config.get('fallback_proxy_url_1', '') or '',
+        config.get('fallback_proxy_url_2', '') or '',
+    ]
 
 
 def get_account_proxy_url(account: Optional[Dict[str, Any]], db=None) -> str:
@@ -1367,12 +1453,9 @@ def get_group_inherited_proxy_config(group_row: Optional[Dict[str, Any]], db=Non
 
 
 def get_account_proxy_failover_urls(account: Optional[Dict[str, Any]], db=None) -> List[str]:
-    """出站用回退代理列表（含 {mail} 展开）。"""
+    """出站用回退代理列表（含多代理池同池互备与 {mail} 展开）。"""
     proxy_config = get_account_resolved_proxy_config(account, db=db)
-    return [
-        proxy_config.get('fallback_proxy_url_1', '') or '',
-        proxy_config.get('fallback_proxy_url_2', '') or '',
-    ]
+    return extract_resolved_proxy_failover_urls(proxy_config)
 
 
 def get_account_by_email(email_addr: str) -> Optional[Dict]:

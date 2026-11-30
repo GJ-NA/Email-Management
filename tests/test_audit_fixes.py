@@ -907,6 +907,107 @@ class AuditFixesFrontendContractsTests(unittest.TestCase):
             with email_management.verify_tasks_lock:
                 email_management.verify_tasks.pop(task_id, None)
 
+    def test_multi_proxy_pool_sticky_distribution_and_peer_failover(self):
+        pool_text = '\n'.join([
+            '# Clash multi-port exits',
+            'socks5h://127.0.0.1:10001',
+            'socks5h://127.0.0.1:10002',
+            'socks5h://127.0.0.1:10003',
+            'socks5h://127.0.0.1:10004',
+            'socks5h://127.0.0.1:10002',  # duplicate ignored
+        ])
+        entries = email_management.parse_proxy_pool_entries(pool_text)
+        self.assertEqual(
+            entries,
+            [
+                'socks5h://127.0.0.1:10001',
+                'socks5h://127.0.0.1:10002',
+                'socks5h://127.0.0.1:10003',
+                'socks5h://127.0.0.1:10004',
+            ],
+        )
+
+        # Passwords with commas should not be split unless followed by a proxy scheme
+        self.assertEqual(
+            email_management.parse_proxy_pool_entries(
+                'socks5h://user:p,ass@127.0.0.1:10001, socks5h://127.0.0.1:10002'
+            ),
+            ['socks5h://user:p,ass@127.0.0.1:10001', 'socks5h://127.0.0.1:10002'],
+        )
+
+        config = {
+            'proxy_url': pool_text,
+            'fallback_proxy_url_1': 'direct',
+            'fallback_proxy_url_2': '',
+        }
+        first = email_management.expand_proxy_config(config, 'StickyUser@outlook.com')
+        second = email_management.expand_proxy_config(config, 'stickyuser@outlook.com')
+        self.assertEqual(first['proxy_url'], second['proxy_url'])
+        self.assertEqual(first['fallback_proxy_urls'], second['fallback_proxy_urls'])
+        self.assertEqual(len(first['pool_fallback_urls']), 3)
+        self.assertNotIn(first['proxy_url'], first['pool_fallback_urls'])
+        self.assertEqual(first['fallback_proxy_urls'][-1], 'direct')
+        self.assertEqual(len(first['fallback_proxy_urls']), 4)
+
+        # Distribution across 100 distinct emails should use all 4 exits
+        seen_counts = {}
+        for i in range(100):
+            resolved = email_management.expand_proxy_config(config, f'user{i}@outlook.com')
+            seen_counts[resolved['proxy_url']] = seen_counts.get(resolved['proxy_url'], 0) + 1
+        self.assertEqual(len(seen_counts), 4)
+        self.assertTrue(all(count >= 10 for count in seen_counts.values()))
+
+    def test_group_multiline_proxy_pool_inherits_to_verify_and_imap_failover(self):
+        pool_text = 'socks5h://127.0.0.1:10001\nsocks5h://127.0.0.1:10002\nsocks5h://127.0.0.1:10003'
+        with email_management.app.app_context():
+            email_management.init_db()
+            parent_id = email_management.add_group(
+                '多出口父组',
+                proxy_url=pool_text,
+                fallback_proxy_url_1='direct',
+            )
+            child_id = email_management.add_group('多出口子组', parent_id=parent_id)
+            db = email_management.get_db()
+            enc_rt = email_management.encrypt_data('rt-pool')
+            cur = db.execute(
+                '''INSERT INTO accounts (email, password, client_id, refresh_token, account_type, provider, group_id)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)''',
+                ('pool-verify@outlook.com', 'p', 'cid', enc_rt, 'outlook', 'outlook', child_id),
+            )
+            account_id = cur.lastrowid
+            db.commit()
+
+            loaded = email_management.load_verify_accounts([account_id])
+            self.assertEqual(len(loaded), 1)
+            acct = loaded[0]
+            self.assertIn(acct['proxy_url'], pool_text.splitlines())
+            self.assertEqual(len(acct['fallback_proxy_urls']), 3)
+            self.assertEqual(acct['fallback_proxy_urls'][-1], 'direct')
+            self.assertNotIn(acct['proxy_url'], acct['fallback_proxy_urls'])
+
+        # IMAP connection should fail over across peer proxies to direct if primary fails
+        sentinel_conn = object()
+        calls = []
+
+        def fake_open(host, port, ssl_context, proxy_candidate=''):
+            calls.append(proxy_candidate)
+            if proxy_candidate != email_management.DIRECT_PROXY_SENTINEL:
+                raise ConnectionRefusedError('proxy port down')
+            return sentinel_conn
+
+        with patch.object(email_management, '_open_single_imap_connection', side_effect=fake_open):
+            conn = email_management.create_imap_connection(
+                'outlook.live.com',
+                993,
+                proxy_url='socks5h://127.0.0.1:10001',
+                fallback_proxy_urls=['socks5h://127.0.0.1:10002', 'direct'],
+            )
+        self.assertIs(conn, sentinel_conn)
+        self.assertEqual(
+            calls,
+            ['socks5h://127.0.0.1:10001', 'socks5h://127.0.0.1:10002', email_management.DIRECT_PROXY_SENTINEL],
+        )
+
 
 if __name__ == '__main__':
     unittest.main()
