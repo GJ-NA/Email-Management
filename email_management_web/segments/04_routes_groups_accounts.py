@@ -175,16 +175,6 @@ def bundled_index_css():
     return response
 
 
-@app.route('/assets/active-skin.css')
-def active_skin_css():
-    """返回当前启用皮肤的 CSS；失败时回退为空 classic 覆盖。"""
-    css_text, asset_hash = get_active_skin_css()
-    response = Response(css_text, mimetype='text/css')
-    response.headers['Cache-Control'] = 'public, max-age=300'
-    response.headers['ETag'] = f'"skin-{asset_hash}"'
-    return response
-
-
 @app.route('/')
 @login_required
 def index():
@@ -192,27 +182,14 @@ def index():
     response = make_response(render_template(
         'index.html',
         app_version=APP_VERSION,
-        changelog_url=CHANGELOG_URL,
         repository_url=REPOSITORY_URL,
         frontend_asset_hash=get_frontend_asset_hash(),
-        skin_asset_hash=get_active_skin_asset_hash(),
     ))
     response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
     response.headers['Pragma'] = 'no-cache'
     response.headers['Expires'] = '0'
     response.vary.add('Cookie')
     return response
-
-
-@app.route('/api/version-status', methods=['GET'])
-@login_required
-def api_get_version_status():
-    """获取当前版本与仓库版本状态"""
-    refresh = str(request.args.get('refresh', '')).strip().lower() in {'1', 'true', 'yes'}
-    return jsonify({
-        'success': True,
-        'version_status': get_version_status_payload(force_refresh=refresh),
-    })
 
 
 @app.route('/api/csrf-token', methods=['GET'])
@@ -389,22 +366,7 @@ def api_reorder_groups():
 
 def append_temp_email_export_sections(lines: List[str], temp_emails: List[Dict[str, Any]]) -> int:
     exported_count = 0
-    gptmail_list = [te for te in temp_emails if te.get('provider', 'gptmail') == 'gptmail']
-    duckmail_list = [te for te in temp_emails if te.get('provider') == 'duckmail']
     cloudflare_list = [te for te in temp_emails if te.get('provider') == 'cloudflare']
-
-    if gptmail_list:
-        lines.append('[gptmail]')
-        for te in gptmail_list:
-            lines.append(te['email'])
-            exported_count += 1
-
-    if duckmail_list:
-        lines.append('[duckmail]')
-        for te in duckmail_list:
-            duckmail_password = decrypt_data(te.get('duckmail_password', '')) if te.get('duckmail_password') else ''
-            lines.append(f"{te['email']}----{duckmail_password}")
-            exported_count += 1
 
     if cloudflare_list:
         grouped: Dict[str, List[Dict[str, Any]]] = {}
@@ -1138,49 +1100,6 @@ def api_batch_update_account_group():
         })
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)})
-
-
-@app.route('/api/accounts/batch-update-forwarding', methods=['POST'])
-@login_required
-def api_batch_update_account_forwarding():
-    """批量更新账号转发状态"""
-    data = request.json or {}
-    account_ids = data.get('account_ids', [])
-
-    if 'forward_enabled' not in data:
-        return jsonify({'success': False, 'error': '缺少转发状态参数'})
-
-    raw_forward_enabled = data.get('forward_enabled')
-    if isinstance(raw_forward_enabled, str):
-        forward_enabled = raw_forward_enabled.strip().lower() in {'1', 'true', 'yes', 'on'}
-    else:
-        forward_enabled = bool(raw_forward_enabled)
-
-    result = update_accounts_forwarding_by_ids(account_ids, forward_enabled)
-    if not result.get('success'):
-        return jsonify(result)
-
-    action_label = '开启' if forward_enabled else '关闭'
-    updated_count = result.get('updated_count', 0)
-    unchanged_count = result.get('unchanged_count', 0)
-
-    if updated_count and unchanged_count:
-        message = f'已为 {updated_count} 个账号{action_label}转发，{unchanged_count} 个账号已处于该状态'
-    elif updated_count:
-        message = f'已为 {updated_count} 个账号{action_label}转发'
-    elif unchanged_count:
-        message = f'所选 {unchanged_count} 个账号已处于{action_label}转发状态'
-    else:
-        message = '没有可更新的账号'
-
-    return jsonify({
-        'success': True,
-        'message': message,
-        'updated_count': updated_count,
-        'updated_accounts': result.get('updated_accounts', []),
-        'unchanged_count': unchanged_count,
-        'missing_ids': result.get('missing_ids', []),
-    })
 
 
 @app.route('/api/accounts/batch-update-proxy', methods=['POST'])

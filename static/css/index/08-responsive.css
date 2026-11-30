@@ -1,87 +1,12 @@
         /* 响应式 */
         @media (max-width: 1200px) {
             .group-panel {
-                width: 180px;
+                width: 204px;
             }
 
             .account-panel {
-                --account-panel-width: 340px;
+                --account-panel-width: 300px;
                 width: var(--account-panel-width);
-            }
-
-            .email-list-panel {
-                --email-list-width: 280px;
-                width: var(--email-list-width);
-            }
-        }
-
-        @media (max-width: 1024px) {
-            .group-panel {
-                width: 160px;
-            }
-
-            .account-panel {
-                --account-panel-width: 340px;
-                width: var(--account-panel-width);
-            }
-
-            .email-list-panel {
-                --email-list-width: 280px;
-                width: var(--email-list-width);
-            }
-        }
-
-        @media (max-width: 900px) and (min-width: 769px) {
-            .navbar {
-                height: 100px !important;
-                padding: 0 12px;
-                gap: 12px;
-                align-items: flex-start;
-            }
-
-            .navbar-brand {
-                margin-top: 10px;
-            }
-
-            .navbar-center {
-                position: absolute;
-                top: 56px;
-                left: 12px;
-                right: 12px;
-                padding: 0;
-                overflow: visible;
-            }
-
-            .navbar-search-container {
-                width: 100%;
-                max-width: none;
-            }
-
-            .navbar-search-controls {
-                grid-template-columns: minmax(0, 1fr);
-            }
-
-            .navbar-search-container .search-input {
-                height: 40px;
-                min-height: 40px;
-                max-height: 40px;
-                font-size: 15px;
-            }
-
-            .navbar-search-container .search-scope-select {
-                min-height: 40px;
-                font-size: 13px;
-            }
-
-            .navbar-actions {
-                margin-left: auto;
-                margin-top: 10px;
-            }
-
-            .main-container {
-                margin-top: 100px;
-                height: calc(100dvh - 100px);
-                min-height: calc(100dvh - 100px);
             }
         }
 
@@ -90,124 +15,17 @@
                 overflow: hidden;
             }
 
-            .navbar {
-                height: 152px !important;
-                padding: 0 12px;
-                gap: 12px;
-                align-items: flex-start;
-                z-index: 160;
-            }
-
-            .navbar-brand {
-                min-width: 0;
-                font-size: 16px;
-                margin-top: 10px;
-            }
-
-            .github-star-btn,
-            .app-version-chip__label {
-                display: none;
-            }
-
-            .navbar-center {
-                display: flex;
-                position: absolute;
-                top: 56px;
-                left: 12px;
-                right: 12px;
-                padding: 0;
-            }
-
-            .navbar-search-container {
-                width: 100%;
-            }
-
-            .navbar-search-controls {
-                grid-template-columns: minmax(0, 1fr);
-                gap: 6px;
-            }
-
-            .navbar-search-container .search-container {
-                grid-template-columns: minmax(0, 1fr) 104px;
-                gap: 6px;
-            }
-
-            .navbar-search-container .search-input {
-                height: 40px;
-                min-height: 40px;
-                max-height: 40px;
-                font-size: 16px;
-            }
-
-            .navbar-search-container .search-scope-select {
-                min-height: 40px;
-                font-size: 14px;
-            }
-
-            .navbar-brand-meta {
-                gap: 8px;
-            }
-
-            .app-version-popover {
-                left: 0;
-                width: min(240px, calc(100vw - 24px));
-            }
-
-            .app-version-chip {
-                min-height: 30px;
-                padding: 0 10px;
-            }
-
-            .mobile-nav-menu-btn {
-                display: inline-flex;
-            }
-
-            .navbar-actions {
-                margin-left: auto;
-                margin-top: 10px;
-            }
-
-            .navbar-actions-menu {
-                position: absolute;
-                top: calc(100% + 10px);
-                right: 0;
-                display: none;
-                flex-direction: column;
-                gap: 8px;
-                min-width: min(260px, calc(100vw - 24px));
-                padding: 10px;
-                border: 1px solid #e5e7eb;
-                border-radius: 16px;
-                background: rgba(255, 255, 255, 0.98);
-                box-shadow: 0 18px 40px rgba(15, 23, 42, 0.16);
-                backdrop-filter: blur(14px);
-            }
-
-            .navbar-actions.is-open .navbar-actions-menu {
-                display: flex;
-            }
-
-            .navbar-actions-menu .navbar-btn {
-                width: 100%;
-                min-height: 44px;
-                padding: 0 14px;
-                border-radius: 12px;
-                display: inline-flex;
-                align-items: center;
-                justify-content: flex-start;
-            }
-
             .main-container {
-                margin-top: 152px;
-                height: calc(100dvh - 152px);
-                min-height: calc(100dvh - 152px);
+                margin-top: var(--navbar-height);
+                height: calc(100dvh - var(--navbar-height));
+                min-height: calc(100dvh - var(--navbar-height));
                 overflow: hidden;
             }
 
             .group-panel,
             .account-panel {
                 position: fixed;
-                top: 152px;
+                top: var(--navbar-height);
                 bottom: 0;
                 left: 0;
                 height: auto;
@@ -253,15 +71,13 @@
                 background: inherit;
             }
 
-            .group-actions {
-                opacity: 1;
-                pointer-events: auto;
-                position: static;
-                transform: none;
+            .group-item.has-actions .group-actions {
+                display: inline-flex;
             }
 
-            .group-item:has(.group-action-btn):hover .group-count {
-                opacity: 1;
+            .group-item.has-actions:hover .group-count,
+            .group-item.has-actions:focus-within .group-count {
+                display: inline-flex;
             }
 
             .group-row-2 {
@@ -942,5 +758,103 @@
 
             .email-detail-toolbar {
                 padding: 8px 6px;
+            }
+        }
+
+
+        /* ==================== 分栏阅读响应式切换 (<= 1080px 切换为滑出阅读) ==================== */
+        @media (max-width: 1080px) {
+            .navbar-tool-label {
+                display: none;
+            }
+
+            .email-list-panel {
+                width: 100%;
+                max-width: none;
+                flex: 1 1 auto;
+                border-right: none;
+            }
+
+            .email-detail-panel {
+                display: none;
+                position: absolute;
+                inset: 0;
+                z-index: 25;
+                background: var(--skin-surface);
+            }
+
+            .content-area.is-detail-open .email-detail-panel,
+            .email-detail-panel.is-open {
+                display: flex;
+            }
+
+            .email-detail-action-btn--back {
+                display: inline-flex;
+            }
+        }
+
+        @media (max-width: 768px) {
+            .navbar {
+                padding: 0 12px;
+                gap: 8px;
+            }
+
+            .navbar-brand-title,
+            .search-cmd-trigger,
+            .navbar-divider {
+                display: none;
+            }
+
+            .mobile-nav-menu-btn {
+                display: inline-flex;
+            }
+
+            .navbar-actions-menu {
+                display: none;
+                position: absolute;
+                top: calc(100% + 6px);
+                right: 0;
+                min-width: 180px;
+                flex-direction: column;
+                align-items: stretch;
+                padding: 6px;
+                background: var(--skin-surface);
+                border: 1px solid var(--skin-border-strong);
+                border-radius: 12px;
+                box-shadow: 0 16px 40px var(--skin-shadow-lg);
+                z-index: 200;
+            }
+
+            .navbar-actions.is-open .navbar-actions-menu {
+                display: flex;
+            }
+
+            .navbar-actions-menu .navbar-tool-btn,
+            .navbar-actions-menu .navbar-icon-btn {
+                width: 100%;
+                height: 36px;
+                justify-content: flex-start;
+                padding: 0 10px;
+                gap: 8px;
+            }
+
+            .navbar-actions-menu .navbar-tool-label,
+            .navbar-actions-menu .mobile-inline-label {
+                display: inline;
+                font-size: 13px;
+            }
+
+            .content-area {
+                flex-direction: column;
+            }
+
+            .mobile-quickbar {
+                display: grid;
+                grid-template-columns: repeat(3, minmax(0, 1fr));
+                gap: 6px;
+                padding: 8px 10px;
+                background: var(--skin-surface-muted);
+                border-bottom: 1px solid var(--skin-border);
+                flex-shrink: 0;
             }
         }

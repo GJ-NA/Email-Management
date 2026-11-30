@@ -1091,60 +1091,6 @@
             startSelectedAccountExport(accountIds);
         }
 
-        async function queueSelectedAccountsForOutlookAutoAuth() {
-            const context = getCurrentAccountBatchSelectionContext();
-            const btn = getAccountBatchButton(context, 'outlookAutoAuth');
-            if (!btn || btn.disabled) return;
-            if (context.isTempContext) {
-                showToast('临时邮箱不支持加入自动授权', 'error');
-                return;
-            }
-
-            const eligibleAccounts = getAccountBatchSelectedAccounts(context)
-                .filter(account => String(account.account_type || 'outlook').toLowerCase() === 'outlook');
-            const accountIds = eligibleAccounts
-                .map(account => normalizeAccountBatchId(account.id))
-                .filter(Number.isFinite);
-
-            if (!accountIds.length) {
-                showToast('所选账号中没有可加入自动授权的 Outlook 账号', 'error');
-                return;
-            }
-            if (!(await showConfirmModal(
-                `确定将所选 ${accountIds.length} 个 Outlook 账号加入自动授权队列吗？`,
-                { title: '批量加入自动授权', confirmText: '确认加入', danger: false }
-            ))) {
-                return;
-            }
-
-            btn.disabled = true;
-            btn.dataset.loading = 'true';
-            btn.textContent = '入队中...';
-
-            try {
-                const response = await fetch('/api/accounts/batch-outlook-auto-auth', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ account_ids: accountIds }),
-                });
-                const data = await response.json();
-                if (!data.success) {
-                    handleApiError(data, '批量加入自动授权失败');
-                    return;
-                }
-                showToast(data.message || `已处理 ${accountIds.length} 个账号`, 'success');
-                const modal = document.getElementById('outlookUploadAccountsModal');
-                if (modal && modal.classList.contains('show') && typeof loadUploadAccounts === 'function') {
-                    loadUploadAccounts();
-                }
-            } catch (error) {
-                showToast('批量加入自动授权失败: ' + error.message, 'error');
-            } finally {
-                btn.dataset.loading = 'false';
-                updateAccountBatchControls(context);
-            }
-        }
-
         async function refreshSelectedAccounts() {
             const context = getCurrentAccountBatchSelectionContext();
             const btn = getAccountBatchButton(context, 'refresh');
@@ -1234,74 +1180,6 @@
                 btn.dataset.loading = 'false';
                 updateAccountBatchControls(context);
             }
-        }
-
-        async function updateForwardingForSelectedAccounts(targetEnabled) {
-            const context = getCurrentAccountBatchSelectionContext();
-            const btn = getAccountBatchButton(context, targetEnabled ? 'enableForwarding' : 'disableForwarding');
-            if (!btn || btn.disabled) return;
-
-            const selectedAccounts = getAccountBatchSelectedAccounts(context);
-            const accountIds = getAccountBatchSelectedIds(context);
-            const eligibleCount = selectedAccounts.filter(account => !!account.forward_enabled !== targetEnabled).length;
-            const actionLabel = targetEnabled ? '开启转发' : '取消转发';
-            const loadingLabel = targetEnabled ? '开启中...' : '取消中...';
-            const finishedLabel = targetEnabled ? '已全部开启转发' : '已全部取消转发';
-            const skippedLabel = targetEnabled ? '已开启' : '已取消';
-
-            if (!accountIds.length) {
-                showToast(`请先选择要${actionLabel}的邮箱`, 'error');
-                return;
-            }
-            if (!eligibleCount) {
-                showToast(`所选账号${finishedLabel}`, 'error');
-                return;
-            }
-
-            const skippedCount = accountIds.length - eligibleCount;
-            const confirmMessage = skippedCount > 0
-                ? `确定要为所选 ${accountIds.length} 个邮箱${actionLabel}吗？其中 ${skippedCount} 个${skippedLabel}账号会自动跳过。`
-                : `确定要为所选 ${accountIds.length} 个邮箱${actionLabel}吗？`;
-            if (!(await showConfirmModal(confirmMessage, { title: actionLabel, confirmText: '确认', danger: false }))) {
-                return;
-            }
-
-            btn.disabled = true;
-            btn.dataset.loading = 'true';
-            btn.textContent = loadingLabel;
-
-            try {
-                const response = await fetch('/api/accounts/batch-update-forwarding', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        account_ids: accountIds,
-                        forward_enabled: targetEnabled
-                    })
-                });
-                const data = await response.json();
-
-                if (!data.success) {
-                    handleApiError(data, `批量${actionLabel}失败`);
-                    return;
-                }
-
-                showToast(data.message || `已为 ${eligibleCount} 个账号${actionLabel}`, 'success');
-                await afterSuccessfulAccountBatchMutation(context);
-            } catch (error) {
-                showToast(`批量${actionLabel}失败`, 'error');
-            } finally {
-                btn.dataset.loading = 'false';
-                updateAccountBatchControls(context);
-            }
-        }
-
-        async function enableForwardingForSelectedAccounts() {
-            await updateForwardingForSelectedAccounts(true);
-        }
-
-        async function disableForwardingForSelectedAccounts() {
-            await updateForwardingForSelectedAccounts(false);
         }
 
         async function deleteSelectedAccounts() {

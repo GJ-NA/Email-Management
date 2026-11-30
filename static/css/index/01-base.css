@@ -1,28 +1,78 @@
         :root {
-            --skin-app-bg: #ffffff;
+            --skin-app-bg: #f6f7f9;
             --skin-surface: #ffffff;
-            --skin-surface-muted: #fafafa;
-            --skin-surface-soft: #f8fafc;
-            --skin-surface-hover: #f0f0f0;
-            --skin-border: #e5e5e5;
-            --skin-border-strong: #d9dce3;
-            --skin-text: #1a1a1a;
-            --skin-text-muted: #666666;
-            --skin-text-soft: #64748b;
-            --skin-primary: #1a1a1a;
-            --skin-primary-hover: #111827;
+            --skin-surface-muted: #f8f9fb;
+            --skin-surface-soft: #f1f3f7;
+            --skin-surface-hover: #eef1f6;
+            --skin-surface-active: #eef2ff;
+            --skin-border: #e6e8ee;
+            --skin-border-strong: #d1d5df;
+            --skin-text: #111827;
+            --skin-text-muted: #4b5563;
+            --skin-text-soft: #6b7280;
+            --skin-primary: #111827;
+            --skin-primary-hover: #1f2937;
             --skin-primary-text: #ffffff;
             --skin-accent: #2563eb;
+            --skin-accent-hover: #1d4ed8;
             --skin-accent-soft: #eff6ff;
             --skin-accent-border: #bfdbfe;
-            --skin-danger: #dc3545;
+            --skin-success: #059669;
+            --skin-success-soft: #ecfdf5;
+            --skin-warning: #d97706;
+            --skin-warning-soft: #fffbeb;
+            --skin-danger: #dc2626;
+            --skin-danger-soft: #fef2f2;
             --skin-shadow: rgba(15, 23, 42, 0.08);
-            --skin-overlay: rgba(0, 0, 0, 0.4);
+            --skin-shadow-lg: rgba(15, 23, 42, 0.16);
+            --skin-overlay: rgba(15, 23, 42, 0.42);
+            --skin-ring: rgba(37, 99, 235, 0.18);
+            --navbar-height: 52px;
+            --radius-sm: 6px;
+            --radius-md: 10px;
+            --radius-lg: 14px;
+        }
+
+        :root[data-theme="dark"],
+        html[data-theme="dark"] {
+            --skin-app-bg: #0c0d10;
+            --skin-surface: #14151a;
+            --skin-surface-muted: #101115;
+            --skin-surface-soft: #1c1e26;
+            --skin-surface-hover: #21242e;
+            --skin-surface-active: rgba(59, 130, 246, 0.16);
+            --skin-border: #242630;
+            --skin-border-strong: #343746;
+            --skin-text: #f3f4f6;
+            --skin-text-muted: #a1a1aa;
+            --skin-text-soft: #71717a;
+            --skin-primary: #f3f4f6;
+            --skin-primary-hover: #e5e7eb;
+            --skin-primary-text: #0c0d10;
+            --skin-accent: #60a5fa;
+            --skin-accent-hover: #3b82f6;
+            --skin-accent-soft: rgba(59, 130, 246, 0.14);
+            --skin-accent-border: rgba(96, 165, 250, 0.35);
+            --skin-success: #34d399;
+            --skin-success-soft: rgba(16, 185, 129, 0.14);
+            --skin-warning: #fbbf24;
+            --skin-warning-soft: rgba(245, 158, 11, 0.14);
+            --skin-danger: #f87171;
+            --skin-danger-soft: rgba(239, 68, 68, 0.14);
+            --skin-shadow: rgba(0, 0, 0, 0.45);
+            --skin-shadow-lg: rgba(0, 0, 0, 0.65);
+            --skin-overlay: rgba(0, 0, 0, 0.72);
+            --skin-ring: rgba(96, 165, 250, 0.25);
         }
 
         html {
             height: 100%;
-            overflow-x: hidden;
+            overflow: hidden;
+            color-scheme: light;
+        }
+
+        html[data-theme="dark"] {
+            color-scheme: dark;
         }
 
         * {
@@ -32,33 +82,59 @@
         }
 
         body {
-            min-height: 100%;
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            height: 100%;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Roboto, 'Helvetica Neue', Arial, sans-serif;
             background-color: var(--skin-app-bg);
             color: var(--skin-text);
+            font-size: 13.5px;
             line-height: 1.5;
-            overflow-x: hidden;
+            overflow: hidden;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
         }
 
-        :root[data-theme="dark"],
-        html[data-theme="dark"] {
-            --skin-app-bg: #09090b;
-            --skin-surface: #18181b;
-            --skin-surface-muted: #09090b;
-            --skin-surface-soft: #27272a;
-            --skin-surface-hover: #27272a;
-            --skin-border: #27272a;
-            --skin-border-strong: #3f3f46;
-            --skin-text: #f4f4f5;
-            --skin-text-muted: #a1a1aa;
-            --skin-text-soft: #71717a;
-            --skin-primary: #f4f4f5;
-            --skin-primary-hover: #e4e4e7;
-            --skin-primary-text: #09090b;
-            --skin-accent: #3b82f6;
-            --skin-accent-soft: rgba(59, 130, 246, 0.1);
-            --skin-accent-border: #3b82f6;
-            --skin-danger: #ef4444;
-            --skin-shadow: rgba(0, 0, 0, 0.5);
-            --skin-overlay: rgba(0, 0, 0, 0.8);
+        button, input, select, textarea {
+            font-family: inherit;
+        }
+
+        ::selection {
+            background: var(--skin-accent-soft);
+            color: var(--skin-accent);
+        }
+
+        /* 精致细滚动条 */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: var(--skin-border-strong);
+            border-radius: 999px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: var(--skin-text-soft);
+        }
+
+        kbd {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 20px;
+            height: 20px;
+            padding: 0 5px;
+            border: 1px solid var(--skin-border-strong);
+            border-radius: 5px;
+            background: var(--skin-surface);
+            color: var(--skin-text-soft);
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 11px;
+            font-weight: 500;
+            line-height: 1;
+            box-shadow: 0 1px 0 var(--skin-border);
         }

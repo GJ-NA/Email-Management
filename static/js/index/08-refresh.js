@@ -1443,13 +1443,6 @@
             return withRefreshAccountBatchContext(() => exportSelectedAccounts());
         }
 
-        async function enableForwardingForSelectedRefreshAccounts() {
-            return withRefreshAccountBatchContext(() => updateForwardingForSelectedAccounts(true));
-        }
-
-        async function disableForwardingForSelectedRefreshAccounts() {
-            return withRefreshAccountBatchContext(() => updateForwardingForSelectedAccounts(false));
-        }
 
         function showRefreshBatchProxyModal() {
             return withRefreshAccountBatchContext(() => showBatchProxyModal());
@@ -1609,154 +1602,6 @@
             }
         }
 
-        async function loadForwardingLogs() {
-            const drawer = document.getElementById('forwardingLogsDrawer');
-            const container = document.getElementById('forwardingLogsContainer');
-            const listEl = document.getElementById('forwardingLogsList');
-            hideFailedForwardingLogs();
-
-            try {
-                const response = await fetch('/api/accounts/forwarding-logs?limit=100');
-                const data = await response.json();
-
-                if (data.success) {
-                    if (data.logs.length === 0) {
-                        listEl.innerHTML = '<div style="padding: 20px; text-align: center; color: #666;">暂无转发历史</div>';
-                    } else {
-                        let html = '';
-                        data.logs.forEach(log => {
-                            const statusColor = log.status === 'success' ? '#28a745' : '#dc3545';
-                            const statusText = log.status === 'success' ? '成功' : '失败';
-                            html += `
-                                <div style="padding: 12px; border-bottom: 1px solid #e5e5e5;">
-                                    <div style="display: flex; justify-content: space-between; gap: 8px; margin-bottom: 6px;">
-                                        <div style="font-weight: 600;">${escapeHtml(log.account_email)}</div>
-                                        <div style="font-size: 12px; color: ${statusColor}; font-weight: 600;">${statusText}</div>
-                                    </div>
-                                    <div style="font-size: 12px; color: #666; line-height: 1.7;">
-                                        <div>渠道：${escapeHtml(log.channel || '-')}</div>
-                                        <div>邮件 ID：${escapeHtml(log.message_id || '-')}</div>
-                                        <div>时间：${formatDateTime(log.created_at)}</div>
-                                    </div>
-                                    ${log.error_message ? `<div style="font-size: 12px; color: #dc3545; margin-top: 6px; padding: 6px; background-color: #fff5f5; border-radius: 4px;">${escapeHtml(log.error_message)}</div>` : ''}
-                                </div>
-                            `;
-                        });
-                        listEl.innerHTML = html;
-                    }
-                    if (container) {
-                        container.hidden = false;
-                    }
-                    if (drawer) {
-                        drawer.classList.add('is-open');
-                    }
-                    const toggleBtn = document.getElementById('forwardingLogsToggleBtn');
-                    if (toggleBtn) {
-                        toggleBtn.textContent = '收起历史';
-                    }
-                }
-            } catch (error) {
-                showToast('加载转发历史失败', 'error');
-            }
-        }
-
-        async function loadFailedForwardingLogs() {
-            const drawer = document.getElementById('failedForwardingLogsDrawer');
-            const container = document.getElementById('failedForwardingLogsContainer');
-            const listEl = document.getElementById('failedForwardingLogsList');
-            hideForwardingLogs();
-
-            try {
-                const response = await fetch('/api/accounts/forwarding-logs/failed?limit=100');
-                const data = await response.json();
-
-                if (data.success) {
-                    if (data.logs.length === 0) {
-                        listEl.innerHTML = '<div style="padding: 20px; text-align: center; color: #666;">暂无转发失败记录</div>';
-                    } else {
-                        let html = '';
-                        data.logs.forEach(log => {
-                            html += `
-                                <div style="padding: 12px; border-bottom: 1px solid #f3d6d6;">
-                                    <div style="display: flex; justify-content: space-between; gap: 8px; margin-bottom: 6px;">
-                                        <div style="font-weight: 600;">${escapeHtml(log.account_email)}</div>
-                                        <div style="font-size: 12px; color: #dc3545; font-weight: 600;">失败</div>
-                                    </div>
-                                    <div style="font-size: 12px; color: #666; line-height: 1.7;">
-                                        <div>渠道：${escapeHtml(log.channel || '-')}</div>
-                                        <div>邮件 ID：${escapeHtml(log.message_id || '-')}</div>
-                                        <div>时间：${formatDateTime(log.created_at)}</div>
-                                    </div>
-                                    <div style="font-size: 12px; color: #dc3545; margin-top: 6px; padding: 6px; background-color: #fff5f5; border-radius: 4px;">${escapeHtml(log.error_message || '未知错误')}</div>
-                                </div>
-                            `;
-                        });
-                        listEl.innerHTML = html;
-                    }
-                    if (container) {
-                        container.hidden = false;
-                    }
-                    if (drawer) {
-                        drawer.classList.add('is-open');
-                    }
-                    const toggleBtn = document.getElementById('failedForwardingLogsToggleBtn');
-                    if (toggleBtn) {
-                        toggleBtn.textContent = '收起失败';
-                    }
-                }
-            } catch (error) {
-                showToast('加载转发失败记录失败', 'error');
-            }
-        }
-
-        function toggleForwardingLogsDrawer() {
-            const container = document.getElementById('forwardingLogsContainer');
-            if (container?.hidden) {
-                loadForwardingLogs();
-                return;
-            }
-            hideForwardingLogs();
-        }
-
-        function toggleFailedForwardingLogsDrawer() {
-            const container = document.getElementById('failedForwardingLogsContainer');
-            if (container?.hidden) {
-                loadFailedForwardingLogs();
-                return;
-            }
-            hideFailedForwardingLogs();
-        }
-
-        function hideForwardingLogs() {
-            const drawer = document.getElementById('forwardingLogsDrawer');
-            const container = document.getElementById('forwardingLogsContainer');
-            if (container) {
-                container.hidden = true;
-            }
-            if (drawer) {
-                drawer.classList.remove('is-open');
-            }
-            const toggleBtn = document.getElementById('forwardingLogsToggleBtn');
-            if (toggleBtn) {
-                toggleBtn.textContent = '查看历史';
-            }
-        }
-
-        function hideFailedForwardingLogs() {
-            const drawer = document.getElementById('failedForwardingLogsDrawer');
-            const container = document.getElementById('failedForwardingLogsContainer');
-            if (container) {
-                container.hidden = true;
-            }
-            if (drawer) {
-                drawer.classList.remove('is-open');
-            }
-            const toggleBtn = document.getElementById('failedForwardingLogsToggleBtn');
-            if (toggleBtn) {
-                toggleBtn.textContent = '查看失败';
-            }
-        }
-
         // 格式化日期时间
         function formatDateTime(dateStr) {
             if (!dateStr) return '-';
@@ -1798,27 +1643,20 @@
 
         // 统一关闭所有模态框的函数 (修复 bug：防止模态框意外残留)
         function closeAllModals() {
-            const releaseNoticeModal = document.getElementById('releaseNoticeModal');
-            if (releaseNoticeModal?.classList.contains('show') && typeof markCurrentReleaseNoticeSeen === 'function') {
-                markCurrentReleaseNoticeSeen();
-            }
-
             document.querySelectorAll('.modal').forEach(modal => {
                 modal.classList.remove('show');
                 modal.style.display = 'none';
                 modal.setAttribute('aria-hidden', 'true');
             });
 
-            const emailDetailModal = document.getElementById('emailDetailModal');
-            if (emailDetailModal) {
-                emailDetailModal.classList.remove('show');
-                emailDetailModal.style.display = 'none';
-                emailDetailModal.setAttribute('aria-hidden', 'true');
-            }
-            document.getElementById('emailDetailPanel')?.setAttribute('aria-hidden', 'true');
-            if (isEmailDetailOpen) {
-                isEmailDetailOpen = false;
-                updateMobileContext();
+            if (typeof isMobileLayout === 'function' && isMobileLayout()) {
+                document.getElementById('emailDetailPanel')?.setAttribute('aria-hidden', 'true');
+                document.querySelector('.content-area')?.classList.remove('is-detail-open');
+                document.getElementById('emailDetailPanel')?.classList.remove('is-open');
+                if (isEmailDetailOpen) {
+                    isEmailDetailOpen = false;
+                    updateMobileContext();
+                }
             }
 
             const settingsPassword = document.getElementById('settingsPassword');
@@ -1841,8 +1679,6 @@
 
             setRefreshSelectionMode(false);
             resetRefreshModalRuntime();
-            hideForwardingLogs();
-            hideFailedForwardingLogs();
 
             if (typeof hideGenericConfirmModal === 'function') {
                 hideGenericConfirmModal();
@@ -1855,8 +1691,12 @@
         // 键盘快捷键
         document.addEventListener('keydown', function (e) {
             if (e.key === 'Escape') {
+                if (typeof isCommandPaletteOpen === 'function' && isCommandPaletteOpen()) {
+                    closeCommandPalette();
+                    return;
+                }
                 const confirmModal = document.getElementById('genericConfirmModal');
-                if (confirmModal && (confirmModal.classList.contains('show') || confirmModal.style.display === 'flex')) {
+                if (confirmModal && confirmModal.classList.contains('show')) {
                     if (typeof hideGenericConfirmModal === 'function') {
                         hideGenericConfirmModal();
                     }
@@ -1874,7 +1714,7 @@
                     }
                     return;
                 }
-                if (typeof isEmailDetailOpen !== 'undefined' && isEmailDetailOpen && typeof closeEmailDetailModal === 'function') {
+                if (typeof isMobileLayout === 'function' && isMobileLayout() && typeof isEmailDetailOpen !== 'undefined' && isEmailDetailOpen && typeof closeEmailDetailModal === 'function') {
                     closeEmailDetailModal();
                     return;
                 }

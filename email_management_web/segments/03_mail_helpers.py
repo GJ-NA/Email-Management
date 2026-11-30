@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import hashlib
 import secrets
 import ssl
+import threading
+import time
 
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
+from requests.adapters import HTTPAdapter
 
 from email_management_web.mail_datetime import parse_mail_datetime
 from email_management_web.mail_transport import create_mail_ssl_context
@@ -294,12 +298,178 @@ def build_request_kwargs_for_proxy(kwargs: Dict[str, Any], proxy_candidate: str)
     return request_kwargs
 
 
+_ORIGINAL_REQUESTS_REQUEST = requests.request
+_POOLED_HTTP_SESSION_LOCK = threading.Lock()
+_POOLED_HTTP_SESSIONS: Dict[str, requests.Session] = {}
+_MAIL_ACCESS_TOKEN_CACHE_LOCK = threading.Lock()
+_MAIL_ACCESS_TOKEN_CACHE: Dict[tuple, Dict[str, Any]] = {}
+_MAIL_TOKEN_INFLIGHT: Dict[tuple, threading.Event] = {}
+_GRAPH_PREFERRED_SCOPE_CACHE: Dict[tuple, str] = {}
+MAIL_ACCESS_TOKEN_CACHE_MAX_SIZE = 512
+MAIL_ACCESS_TOKEN_REFRESH_MARGIN_SECONDS = 180
+MAIL_ACCESS_TOKEN_DEFAULT_TTL_SECONDS = 3300
+
+
+def _hash_secret_for_cache(value: Any) -> str:
+    text = str(value or '')
+    if not text:
+        return ''
+    return hashlib.sha256(text.encode('utf-8')).hexdigest()[:24]
+
+
+def _build_token_cache_key(
+    channel: str,
+    client_id: str,
+    refresh_token: str,
+    proxy_url: Optional[str] = None,
+    fallback_proxy_urls: Optional[List[str]] = None,
+) -> tuple:
+    return (
+        str(channel or '').strip().lower(),
+        str(client_id or '').strip(),
+        _hash_secret_for_cache(refresh_token),
+        str(proxy_url or '').strip(),
+        tuple(str(item or '').strip() for item in (fallback_proxy_urls or [])),
+    )
+
+
+def clear_mail_runtime_caches() -> None:
+    """清空运行期 access_token 与 scope 缓存（用于测试隔离或强制重置）。"""
+    with _MAIL_ACCESS_TOKEN_CACHE_LOCK:
+        _MAIL_ACCESS_TOKEN_CACHE.clear()
+        _GRAPH_PREFERRED_SCOPE_CACHE.clear()
+
+
+def invalidate_cached_mail_access_token(
+    channel: str,
+    client_id: str,
+    refresh_token: str,
+    proxy_url: Optional[str] = None,
+    fallback_proxy_urls: Optional[List[str]] = None,
+) -> None:
+    cache_key = _build_token_cache_key(channel, client_id, refresh_token, proxy_url, fallback_proxy_urls)
+    with _MAIL_ACCESS_TOKEN_CACHE_LOCK:
+        _MAIL_ACCESS_TOKEN_CACHE.pop(cache_key, None)
+
+
+def _compute_access_token_cache_ttl(expires_in: Any) -> float:
+    try:
+        raw_ttl = int(expires_in)
+    except (TypeError, ValueError):
+        return float(MAIL_ACCESS_TOKEN_DEFAULT_TTL_SECONDS)
+    if raw_ttl <= 0:
+        return 60.0
+    adjusted = raw_ttl - MAIL_ACCESS_TOKEN_REFRESH_MARGIN_SECONDS
+    return float(max(60, min(adjusted, MAIL_ACCESS_TOKEN_DEFAULT_TTL_SECONDS)))
+
+
+def _fetch_or_cache_access_token(
+    channel: str,
+    client_id: str,
+    refresh_token: str,
+    proxy_url: Optional[str],
+    fallback_proxy_urls: Optional[List[str]],
+    fetcher: Callable[[], Dict[str, Any]],
+    *,
+    force_refresh: bool = False,
+) -> Dict[str, Any]:
+    """线程安全的 access_token 缓存 + 并发 Singleflight 合并。"""
+    if not client_id or not refresh_token:
+        return fetcher()
+
+    cache_key = _build_token_cache_key(channel, client_id, refresh_token, proxy_url, fallback_proxy_urls)
+    now = time.monotonic()
+
+    wait_event = None
+    is_leader = False
+    with _MAIL_ACCESS_TOKEN_CACHE_LOCK:
+        if not force_refresh:
+            cached = _MAIL_ACCESS_TOKEN_CACHE.get(cache_key)
+            if cached and cached.get('expires_at', 0.0) > now:
+                return {
+                    'success': True,
+                    'access_token': cached['access_token'],
+                    'cached': True,
+                }
+            if cached:
+                _MAIL_ACCESS_TOKEN_CACHE.pop(cache_key, None)
+
+        existing_event = _MAIL_TOKEN_INFLIGHT.get(cache_key)
+        if existing_event is not None and not force_refresh:
+            wait_event = existing_event
+        else:
+            wait_event = threading.Event()
+            _MAIL_TOKEN_INFLIGHT[cache_key] = wait_event
+            is_leader = True
+
+    if not is_leader and wait_event is not None:
+        wait_event.wait(timeout=max(5, int(HTTP_REQUEST_TIMEOUT)))
+        now_after_wait = time.monotonic()
+        with _MAIL_ACCESS_TOKEN_CACHE_LOCK:
+            cached = _MAIL_ACCESS_TOKEN_CACHE.get(cache_key)
+            if cached and cached.get('expires_at', 0.0) > now_after_wait:
+                return {
+                    'success': True,
+                    'access_token': cached['access_token'],
+                    'cached': True,
+                }
+        return fetcher()
+
+    try:
+        result = fetcher()
+        if result.get('success') and result.get('access_token'):
+            ttl = _compute_access_token_cache_ttl(result.get('expires_in'))
+            with _MAIL_ACCESS_TOKEN_CACHE_LOCK:
+                if len(_MAIL_ACCESS_TOKEN_CACHE) >= MAIL_ACCESS_TOKEN_CACHE_MAX_SIZE:
+                    expired_keys = [
+                        k for k, v in _MAIL_ACCESS_TOKEN_CACHE.items()
+                        if v.get('expires_at', 0.0) <= time.monotonic()
+                    ]
+                    for k in expired_keys:
+                        _MAIL_ACCESS_TOKEN_CACHE.pop(k, None)
+                    while len(_MAIL_ACCESS_TOKEN_CACHE) >= MAIL_ACCESS_TOKEN_CACHE_MAX_SIZE:
+                        _MAIL_ACCESS_TOKEN_CACHE.pop(next(iter(_MAIL_ACCESS_TOKEN_CACHE)))
+                _MAIL_ACCESS_TOKEN_CACHE[cache_key] = {
+                    'access_token': result['access_token'],
+                    'expires_at': time.monotonic() + ttl,
+                }
+        return result
+    finally:
+        with _MAIL_ACCESS_TOKEN_CACHE_LOCK:
+            current_event = _MAIL_TOKEN_INFLIGHT.get(cache_key)
+            if current_event is wait_event:
+                _MAIL_TOKEN_INFLIGHT.pop(cache_key, None)
+        if wait_event is not None:
+            wait_event.set()
+
+
+def _get_pooled_http_session(*, is_direct: bool = False) -> requests.Session:
+    pool_key = 'direct' if is_direct else 'default'
+    with _POOLED_HTTP_SESSION_LOCK:
+        session = _POOLED_HTTP_SESSIONS.get(pool_key)
+        if session is None:
+            session = requests.Session()
+            session.trust_env = not is_direct
+            adapter = HTTPAdapter(pool_connections=32, pool_maxsize=64)
+            session.mount('https://', adapter)
+            session.mount('http://', adapter)
+            _POOLED_HTTP_SESSIONS[pool_key] = session
+        return session
+
+
+def _send_pooled_http_request(method: str, url: str, *, is_direct: bool = False, **kwargs):
+    if requests.request is not _ORIGINAL_REQUESTS_REQUEST:
+        return requests.request(method, url, **kwargs)
+    session = _get_pooled_http_session(is_direct=is_direct)
+    return session.request(method, url, **kwargs)
+
+
 def request_with_proxy_failover(method: str, url: str, *, proxy_url: str = None,
                                 fallback_proxy_urls: Optional[List[str]] = None, **kwargs):
     candidates = get_proxy_failover_candidates(proxy_url or '', fallback_proxy_urls)
     if not candidates:
         log_outbound_proxy_usage(f'{method.upper()} {url}', '')
-        return requests.request(method, url, **kwargs)
+        return _send_pooled_http_request(method, url, is_direct=False, **kwargs)
 
     last_exc = None
     proxy_failures = []
@@ -307,7 +477,12 @@ def request_with_proxy_failover(method: str, url: str, *, proxy_url: str = None,
         log_outbound_proxy_usage(f'{method.upper()} {url}', candidate, label=label)
         request_kwargs = build_request_kwargs_for_proxy(kwargs, candidate)
         try:
-            response = requests.request(method, url, **request_kwargs)
+            response = _send_pooled_http_request(
+                method,
+                url,
+                is_direct=(candidate == DIRECT_PROXY_SENTINEL),
+                **request_kwargs,
+            )
             if index > 0:
                 app.logger.warning(
                     "Proxy candidate %s succeeded for %s %s after previous failures",
@@ -418,9 +593,19 @@ def is_graph_token_scope_retryable_response(response) -> bool:
 def request_graph_token_response(client_id: str, refresh_token: str, proxy_url: str = None,
                                  fallback_proxy_urls: Optional[List[str]] = None,
                                  include_original_scope_fallback: bool = False):
-    """请求 Graph token，优先使用授权时的显式委托 scope，避免 .default 依赖应用预配置权限。"""
+    """请求 Graph token，优先复用上次成功的 scope，避免无效 scope 反复试错。"""
     last_response = None
     candidates = get_graph_token_scope_candidates(include_original_scope_fallback)
+    scope_cache_key = (str(client_id or '').strip(), _hash_secret_for_cache(refresh_token))
+    if not include_original_scope_fallback:
+        with _MAIL_ACCESS_TOKEN_CACHE_LOCK:
+            preferred_scope = _GRAPH_PREFERRED_SCOPE_CACHE.get(scope_cache_key)
+        if preferred_scope:
+            preferred_items = [item for item in candidates if item[1] == preferred_scope]
+            other_items = [item for item in candidates if item[1] != preferred_scope]
+            if preferred_items:
+                candidates = preferred_items + other_items
+
     for index, (_label, scope) in enumerate(candidates):
         data = {
             "client_id": client_id,
@@ -439,6 +624,11 @@ def request_graph_token_response(client_id: str, refresh_token: str, proxy_url: 
         )
         last_response = response
         if response.status_code == 200:
+            if scope and not include_original_scope_fallback:
+                with _MAIL_ACCESS_TOKEN_CACHE_LOCK:
+                    if len(_GRAPH_PREFERRED_SCOPE_CACHE) >= MAIL_ACCESS_TOKEN_CACHE_MAX_SIZE:
+                        _GRAPH_PREFERRED_SCOPE_CACHE.pop(next(iter(_GRAPH_PREFERRED_SCOPE_CACHE)))
+                    _GRAPH_PREFERRED_SCOPE_CACHE[scope_cache_key] = scope
             return response
         if index == len(candidates) - 1 or not is_graph_token_scope_retryable_response(response):
             return response
@@ -520,56 +710,72 @@ class ProxyPOP3SSL(poplib.POP3_SSL):
 
 
 def get_access_token_graph_result(client_id: str, refresh_token: str, proxy_url: str = None,
-                                  fallback_proxy_urls: Optional[List[str]] = None) -> Dict[str, Any]:
-    """获取 Graph API access_token（包含错误详情）"""
-    try:
-        res = request_graph_token_response(
-            client_id,
-            refresh_token,
-            proxy_url,
-            fallback_proxy_urls,
-        )
-
-        if res.status_code != 200:
-            details = get_response_details(res)
-            return {
-                "success": False,
-                "error": build_error_payload(
-                    "GRAPH_TOKEN_FAILED",
-                    "获取访问令牌失败",
-                    "GraphAPIError",
-                    res.status_code,
-                    details
-                )
-            }
-
-        payload = res.json()
-        access_token = payload.get("access_token")
-        if not access_token:
-            return {
-                "success": False,
-                "error": build_error_payload(
-                    "GRAPH_TOKEN_MISSING",
-                    "获取访问令牌失败",
-                    "GraphAPIError",
-                    res.status_code,
-                    payload
-                )
-            }
-
-        return {"success": True, "access_token": access_token}
-    except Exception as exc:
-        return {
-            "success": False,
-            "error": build_mail_fetch_error(
-                exc,
+                                  fallback_proxy_urls: Optional[List[str]] = None,
+                                  force_refresh: bool = False) -> Dict[str, Any]:
+    """获取 Graph API access_token（含内存缓存与并发合并）"""
+    def _fetch() -> Dict[str, Any]:
+        try:
+            res = request_graph_token_response(
+                client_id,
+                refresh_token,
                 proxy_url,
-                '获取访问令牌',
-                legacy_code='GRAPH_TOKEN_EXCEPTION',
-                legacy_message='获取访问令牌失败',
-                legacy_status=500,
+                fallback_proxy_urls,
             )
-        }
+
+            if res.status_code != 200:
+                details = get_response_details(res)
+                return {
+                    "success": False,
+                    "error": build_error_payload(
+                        "GRAPH_TOKEN_FAILED",
+                        "获取访问令牌失败",
+                        "GraphAPIError",
+                        res.status_code,
+                        details
+                    )
+                }
+
+            payload = res.json()
+            access_token = payload.get("access_token")
+            if not access_token:
+                return {
+                    "success": False,
+                    "error": build_error_payload(
+                        "GRAPH_TOKEN_MISSING",
+                        "获取访问令牌失败",
+                        "GraphAPIError",
+                        res.status_code,
+                        payload
+                    )
+                }
+
+            return {
+                "success": True,
+                "access_token": access_token,
+                "expires_in": payload.get("expires_in"),
+            }
+        except Exception as exc:
+            return {
+                "success": False,
+                "error": build_mail_fetch_error(
+                    exc,
+                    proxy_url,
+                    '获取访问令牌',
+                    legacy_code='GRAPH_TOKEN_EXCEPTION',
+                    legacy_message='获取访问令牌失败',
+                    legacy_status=500,
+                )
+            }
+
+    return _fetch_or_cache_access_token(
+        'graph',
+        client_id,
+        refresh_token,
+        proxy_url,
+        fallback_proxy_urls,
+        _fetch,
+        force_refresh=force_refresh,
+    )
 
 
 def get_access_token_graph(client_id: str, refresh_token: str, proxy_url: str = None,
@@ -622,6 +828,22 @@ def get_emails_graph(client_id: str, refresh_token: str, folder: str = 'inbox', 
             proxy_url=proxy_url,
             fallback_proxy_urls=fallback_proxy_urls,
         )
+
+        if res.status_code == 401 and token_result.get("cached"):
+            invalidate_cached_mail_access_token('graph', client_id, refresh_token, proxy_url, fallback_proxy_urls)
+            refreshed = get_access_token_graph_result(
+                client_id, refresh_token, proxy_url, fallback_proxy_urls, force_refresh=True
+            )
+            if refreshed.get("success") and refreshed.get("access_token"):
+                headers["Authorization"] = f"Bearer {refreshed['access_token']}"
+                res = get_with_proxy_fallback(
+                    url,
+                    headers=headers,
+                    params=params,
+                    timeout=HTTP_REQUEST_TIMEOUT,
+                    proxy_url=proxy_url,
+                    fallback_proxy_urls=fallback_proxy_urls,
+                )
 
         if res.status_code != 200:
             details = get_response_details(res)
@@ -705,6 +927,22 @@ def get_email_detail_graph_result(client_id: str, refresh_token: str, message_id
             proxy_url=proxy_url,
             fallback_proxy_urls=fallback_proxy_urls,
         )
+
+        if res.status_code == 401 and token_result.get('cached'):
+            invalidate_cached_mail_access_token('graph', client_id, refresh_token, proxy_url, fallback_proxy_urls)
+            refreshed = get_access_token_graph_result(
+                client_id, refresh_token, proxy_url, fallback_proxy_urls, force_refresh=True
+            )
+            if refreshed.get('success') and refreshed.get('access_token'):
+                headers["Authorization"] = f"Bearer {refreshed['access_token']}"
+                res = get_with_proxy_fallback(
+                    url,
+                    headers=headers,
+                    params=params,
+                    timeout=HTTP_REQUEST_TIMEOUT,
+                    proxy_url=proxy_url,
+                    fallback_proxy_urls=fallback_proxy_urls,
+                )
 
         if res.status_code != 200:
             details = get_response_details(res)
@@ -1022,51 +1260,67 @@ def request_imap_token_response(client_id: str, refresh_token: str, proxy_url: s
 
 
 def get_access_token_imap_result(client_id: str, refresh_token: str, proxy_url: str = None,
-                                 fallback_proxy_urls: Optional[List[str]] = None) -> Dict[str, Any]:
-    """获取 IMAP access_token（包含错误详情）"""
-    try:
-        res = request_imap_token_response(client_id, refresh_token, proxy_url, fallback_proxy_urls)
+                                 fallback_proxy_urls: Optional[List[str]] = None,
+                                 force_refresh: bool = False) -> Dict[str, Any]:
+    """获取 IMAP access_token（含内存缓存与并发合并）"""
+    def _fetch() -> Dict[str, Any]:
+        try:
+            res = request_imap_token_response(client_id, refresh_token, proxy_url, fallback_proxy_urls)
 
-        if res.status_code != 200:
-            details = get_response_details(res)
+            if res.status_code != 200:
+                details = get_response_details(res)
+                return {
+                    "success": False,
+                    "error": build_error_payload(
+                        "IMAP_TOKEN_FAILED",
+                        "获取访问令牌失败",
+                        "IMAPError",
+                        res.status_code,
+                        details
+                    )
+                }
+
+            payload = res.json()
+            access_token = payload.get("access_token")
+            if not access_token:
+                return {
+                    "success": False,
+                    "error": build_error_payload(
+                        "IMAP_TOKEN_MISSING",
+                        "获取访问令牌失败",
+                        "IMAPError",
+                        res.status_code,
+                        payload
+                    )
+                }
+
+            return {
+                "success": True,
+                "access_token": access_token,
+                "expires_in": payload.get("expires_in"),
+            }
+        except Exception as exc:
             return {
                 "success": False,
-                "error": build_error_payload(
-                    "IMAP_TOKEN_FAILED",
-                    "获取访问令牌失败",
-                    "IMAPError",
-                    res.status_code,
-                    details
+                "error": build_mail_fetch_error(
+                    exc,
+                    proxy_url,
+                    '获取 IMAP 访问令牌',
+                    legacy_code='IMAP_TOKEN_EXCEPTION',
+                    legacy_message='获取访问令牌失败',
+                    legacy_status=500,
                 )
             }
 
-        payload = res.json()
-        access_token = payload.get("access_token")
-        if not access_token:
-            return {
-                "success": False,
-                "error": build_error_payload(
-                    "IMAP_TOKEN_MISSING",
-                    "获取访问令牌失败",
-                    "IMAPError",
-                    res.status_code,
-                    payload
-                )
-            }
-
-        return {"success": True, "access_token": access_token}
-    except Exception as exc:
-        return {
-            "success": False,
-            "error": build_mail_fetch_error(
-                exc,
-                proxy_url,
-                '获取 IMAP 访问令牌',
-                legacy_code='IMAP_TOKEN_EXCEPTION',
-                legacy_message='获取访问令牌失败',
-                legacy_status=500,
-            )
-        }
+    return _fetch_or_cache_access_token(
+        'imap',
+        client_id,
+        refresh_token,
+        proxy_url,
+        fallback_proxy_urls,
+        _fetch,
+        force_refresh=force_refresh,
+    )
 
 
 def get_access_token_imap(client_id: str, refresh_token: str, proxy_url: str = None,

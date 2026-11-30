@@ -19,21 +19,6 @@
             return String(value).toLowerCase() === 'true';
         }
 
-        function syncForwardExecutionModeUI() {
-            const modeEl = document.getElementById('forwardExecutionMode');
-            const workersEl = document.getElementById('forwardParallelWorkers');
-            const delayEl = document.getElementById('forwardAccountDelaySeconds');
-            if (!modeEl || !workersEl) return;
-            const isParallel = modeEl.value === 'parallel';
-            workersEl.disabled = !isParallel;
-            if (delayEl) {
-                delayEl.disabled = isParallel;
-                if (isParallel) {
-                    delayEl.value = '0';
-                }
-            }
-        }
-
         function formatStorageBytes(bytes) {
             const value = Number(bytes) || 0;
             if (value < 1024) return `${value} B`;
@@ -282,7 +267,6 @@
             scrollSettingsSection('settingsGeneralSection');
             populateTimeZoneOptions(getAppTimeZone());
             await loadSettings();
-            await loadSkinSettings();
             scheduleSettingsSidebarSync();
         }
 
@@ -293,252 +277,6 @@
             const passwordInput = document.getElementById('settingsPassword');
             if (passwordInput) {
                 passwordInput.value = '';
-            }
-            const backupVerifyInput = document.getElementById('webdavBackupVerifyPassword');
-            if (backupVerifyInput) {
-                backupVerifyInput.value = '';
-            }
-        }
-
-        function setSkinSettingsStatus(message, type = '') {
-            const statusEl = document.getElementById('settingsSkinStatus');
-            if (!statusEl) return;
-            statusEl.textContent = message || '';
-            statusEl.style.display = message ? 'block' : 'none';
-            statusEl.dataset.type = type || '';
-        }
-
-        function refreshActiveSkinStylesheet(assetHash) {
-            const link = document.getElementById('activeSkinStylesheet');
-            if (!link) return;
-            const version = encodeURIComponent(assetHash || String(Date.now()));
-            link.href = `/assets/active-skin.css?v=${version}`;
-        }
-
-        function formatSkinSourceLabel(sourceType) {
-            if (sourceType === 'builtin') return '内置';
-            if (sourceType === 'upload') return '上传';
-            if (sourceType === 'git') return 'Git';
-            return sourceType || '未知';
-        }
-
-        function renderSkinList(payload = {}) {
-            lastLoadedSkinSettings = payload || {};
-            const listEl = document.getElementById('settingsSkinList');
-            const summaryEl = document.getElementById('settingsSkinActiveSummary');
-            if (!listEl || !summaryEl) return;
-
-            const activeSkin = payload.active_skin || {};
-            const activeName = activeSkin.name || activeSkin.id || 'classic';
-            summaryEl.textContent = `${activeName}（${activeSkin.id || 'classic'}）`;
-
-            const skins = Array.isArray(payload.skins) ? payload.skins : [];
-            if (!skins.length) {
-                listEl.innerHTML = '<div class="settings-note">没有可用皮肤。</div>';
-                return;
-            }
-
-            listEl.innerHTML = skins.map(skin => {
-                const skinId = String(skin.id || '').trim();
-                const isActive = !!skin.active;
-                const isInvalid = skin.status && skin.status !== 'ok';
-                const sourceType = String(skin.source_type || '');
-                const escapedId = escapeHtml(skinId);
-                const name = escapeHtml(skin.name || skinId);
-                const version = escapeHtml(skin.version || '-');
-                const sourceLabel = escapeHtml(formatSkinSourceLabel(sourceType));
-                const description = escapeHtml(skin.description || '');
-                const error = escapeHtml(skin.last_error || '');
-                const gitMeta = sourceType === 'git' && skin.git_url
-                    ? `<span>${escapeHtml(skin.git_url)}${skin.git_ref ? ` @ ${escapeHtml(skin.git_ref)}` : ''}</span>`
-                    : '';
-                const activePill = isActive ? '<span class="skin-pill skin-pill--active">当前</span>' : '';
-                const invalidPill = isInvalid ? '<span class="skin-pill skin-pill--invalid">不可用</span>' : '';
-                const jsSkinId = escapeJs(skinId);
-                const activateButton = isActive || isInvalid
-                    ? ''
-                    : `<button class="btn btn-sm btn-secondary" type="button" onclick="activateSkin('${jsSkinId}')">启用</button>`;
-                const updateButton = sourceType === 'git'
-                    ? `<button class="btn btn-sm btn-secondary" type="button" onclick="updateGitSkin('${jsSkinId}')">更新</button>`
-                    : '';
-                const deleteButton = !skin.builtin && !isActive
-                    ? `<button class="btn btn-sm btn-danger" type="button" onclick="deleteSkin('${jsSkinId}')">删除</button>`
-                    : '';
-
-                return `
-                    <article class="skin-card ${isActive ? 'is-active' : ''} ${isInvalid ? 'is-invalid' : ''}">
-                        <div>
-                            <div class="skin-card__title">
-                                <span>${name}</span>
-                                ${activePill}
-                                ${invalidPill}
-                            </div>
-                            <div class="skin-card__meta">
-                                <span>ID：${escapedId}</span>
-                                <span>版本：${version}</span>
-                                <span>来源：${sourceLabel}</span>
-                                ${description ? `<span>${description}</span>` : ''}
-                                ${gitMeta}
-                            </div>
-                            ${error ? `<div class="skin-card__error">${error}</div>` : ''}
-                        </div>
-                        <div class="skin-card__actions">
-                            ${activateButton}
-                            ${updateButton}
-                            ${deleteButton}
-                        </div>
-                    </article>
-                `;
-            }).join('');
-        }
-
-        async function loadSkinSettings() {
-            const listEl = document.getElementById('settingsSkinList');
-            if (listEl) {
-                listEl.innerHTML = '<div class="settings-note">正在加载皮肤列表...</div>';
-            }
-            try {
-                const response = await fetch('/api/skins', { cache: 'no-store' });
-                const data = await response.json();
-                if (!response.ok || !data.success) {
-                    throw new Error(data.error || '加载皮肤列表失败');
-                }
-                renderSkinList(data);
-                setSkinSettingsStatus('');
-                return data;
-            } catch (error) {
-                setSkinSettingsStatus(error.message || '加载皮肤列表失败', 'error');
-                if (listEl) {
-                    listEl.innerHTML = '<div class="settings-note">皮肤列表加载失败。</div>';
-                }
-                return null;
-            }
-        }
-
-        async function activateSkin(skinId) {
-            const normalizedId = String(skinId || '').trim();
-            if (!normalizedId) {
-                showToast('皮肤 ID 无效', 'error');
-                return;
-            }
-            try {
-                const response = await fetch(`/api/skins/${encodeURIComponent(normalizedId)}/activate`, {
-                    method: 'POST'
-                });
-                const data = await response.json();
-                if (!response.ok || !data.success) {
-                    throw new Error(data.error || '启用皮肤失败');
-                }
-                refreshActiveSkinStylesheet(data.asset_hash);
-                showToast('皮肤已启用', 'success');
-                await loadSkinSettings();
-            } catch (error) {
-                showToast(error.message || '启用皮肤失败', 'error');
-                setSkinSettingsStatus(error.message || '启用皮肤失败', 'error');
-            }
-        }
-
-        async function uploadSkinPackage() {
-            const input = document.getElementById('settingsSkinUploadFile');
-            const file = input?.files?.[0];
-            if (!file) {
-                showToast('请选择 zip 皮肤包', 'error');
-                return;
-            }
-            const formData = new FormData();
-            formData.append('skin', file);
-            setSkinSettingsStatus('正在安装上传皮肤...', 'pending');
-            try {
-                const response = await fetch('/api/skins/upload', {
-                    method: 'POST',
-                    body: formData
-                });
-                const data = await response.json();
-                if (!response.ok || !data.success) {
-                    throw new Error(data.error || '安装上传皮肤失败');
-                }
-                if (input) input.value = '';
-                showToast('皮肤已安装', 'success');
-                setSkinSettingsStatus('');
-                await loadSkinSettings();
-            } catch (error) {
-                showToast(error.message || '安装上传皮肤失败', 'error');
-                setSkinSettingsStatus(error.message || '安装上传皮肤失败', 'error');
-            }
-        }
-
-        async function installGitSkin() {
-            const gitUrl = document.getElementById('settingsSkinGitUrl')?.value.trim() || '';
-            const gitRef = document.getElementById('settingsSkinGitRef')?.value.trim() || '';
-            if (!gitUrl) {
-                showToast('请输入 Git 仓库地址', 'error');
-                return;
-            }
-            setSkinSettingsStatus('正在安装 Git 皮肤...', 'pending');
-            try {
-                const response = await fetch('/api/skins/git/install', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ git_url: gitUrl, git_ref: gitRef })
-                });
-                const data = await response.json();
-                if (!response.ok || !data.success) {
-                    throw new Error(data.error || '安装 Git 皮肤失败');
-                }
-                showToast('Git 皮肤已安装', 'success');
-                setSkinSettingsStatus('');
-                await loadSkinSettings();
-            } catch (error) {
-                showToast(error.message || '安装 Git 皮肤失败', 'error');
-                setSkinSettingsStatus(error.message || '安装 Git 皮肤失败', 'error');
-            }
-        }
-
-        async function updateGitSkin(skinId) {
-            const normalizedId = String(skinId || '').trim();
-            if (!normalizedId) return;
-            setSkinSettingsStatus('正在更新 Git 皮肤...', 'pending');
-            try {
-                const response = await fetch(`/api/skins/${encodeURIComponent(normalizedId)}/git/update`, {
-                    method: 'POST'
-                });
-                const data = await response.json();
-                if (!response.ok || !data.success) {
-                    throw new Error(data.error || '更新 Git 皮肤失败');
-                }
-                if (lastLoadedSkinSettings?.active_skin_id === normalizedId) {
-                    refreshActiveSkinStylesheet(data.skin?.asset_hash);
-                }
-                showToast('Git 皮肤已更新', 'success');
-                setSkinSettingsStatus('');
-                await loadSkinSettings();
-            } catch (error) {
-                showToast(error.message || '更新 Git 皮肤失败', 'error');
-                setSkinSettingsStatus(error.message || '更新 Git 皮肤失败', 'error');
-            }
-        }
-
-        async function deleteSkin(skinId) {
-            const normalizedId = String(skinId || '').trim();
-            if (!normalizedId) return;
-            const confirmed = await showConfirmModal(
-                '确定要删除这个自定义皮肤吗？',
-                { title: '删除皮肤', confirmText: '确认删除' }
-            );
-            if (!confirmed) return;
-            try {
-                const response = await fetch(`/api/skins/${encodeURIComponent(normalizedId)}`, {
-                    method: 'DELETE'
-                });
-                const data = await response.json();
-                if (!response.ok || !data.success) {
-                    throw new Error(data.error || '删除皮肤失败');
-                }
-                showToast('皮肤已删除', 'success');
-                await loadSkinSettings();
-            } catch (error) {
-                showToast(error.message || '删除皮肤失败', 'error');
-                setSkinSettingsStatus(error.message || '删除皮肤失败', 'error');
             }
         }
 
@@ -742,299 +480,6 @@
                     </div>
                 `;
             }
-        }
-
-        function normalizeWebdavBackupSettings(settings) {
-            return {
-                webdav_backup_enabled: String(settings?.webdav_backup_enabled) === 'true' || settings?.webdav_backup_enabled === true ? 'true' : 'false',
-                webdav_backup_url: String(settings?.webdav_backup_url || '').trim(),
-                webdav_backup_username: String(settings?.webdav_backup_username || '').trim(),
-                webdav_backup_password: String(settings?.webdav_backup_password || '').trim(),
-                webdav_backup_cron: String(settings?.webdav_backup_cron || '').trim()
-            };
-        }
-
-        function getWebdavBackupFormSettings() {
-            return normalizeWebdavBackupSettings({
-                webdav_backup_enabled: !!document.getElementById('webdavBackupEnabled')?.checked,
-                webdav_backup_url: document.getElementById('webdavBackupUrl')?.value || '',
-                webdav_backup_username: document.getElementById('webdavBackupUsername')?.value || '',
-                webdav_backup_password: document.getElementById('webdavBackupPassword')?.value || '',
-                webdav_backup_cron: document.getElementById('webdavBackupCron')?.value || ''
-            });
-        }
-
-        function hasWebdavBackupSettingsChanged(currentSettings) {
-            if (!lastLoadedWebdavBackupSettings) {
-                return Object.values(currentSettings).some(value => value !== '' && value !== 'false');
-            }
-            return Object.keys(currentSettings).some(key => currentSettings[key] !== lastLoadedWebdavBackupSettings[key]);
-        }
-
-        function buildWebdavBackupDraftConfig() {
-            return {
-                url: document.getElementById('webdavBackupUrl')?.value.trim() || '',
-                username: document.getElementById('webdavBackupUsername')?.value.trim() || '',
-                password: document.getElementById('webdavBackupPassword')?.value || ''
-            };
-        }
-
-        function renderWebdavBackupStatus(settings) {
-            const statusEl = document.getElementById('webdavBackupStatus');
-            if (!statusEl) return;
-
-            const lines = [];
-            if (settings.webdav_backup_next_run) {
-                lines.push(`下次执行：${formatAbsoluteDateTime(settings.webdav_backup_next_run)}（${settings.app_timezone || getAppTimeZone()}）`);
-            }
-            if (settings.webdav_backup_last_run_at) {
-                const statusText = settings.webdav_backup_last_status === 'success' ? '成功' : (settings.webdav_backup_last_status || '未知');
-                lines.push(`上次执行：${formatAbsoluteDateTime(settings.webdav_backup_last_run_at)}，状态：${statusText}`);
-            }
-            if (settings.webdav_backup_last_filename) {
-                lines.push(`最近文件：${settings.webdav_backup_last_filename}`);
-            }
-            if (settings.webdav_backup_last_message) {
-                lines.push(settings.webdav_backup_last_message);
-            }
-
-            statusEl.style.display = 'block';
-            statusEl.textContent = lines.length ? lines.join('\n') : '尚未执行备份。保存设置后，调度器重启时会加载新的 Cron 计划。';
-        }
-
-        async function selectWebdavBackupCronExample(cronExpr) {
-            const input = document.getElementById('webdavBackupCron');
-            if (input) {
-                input.value = cronExpr;
-            }
-            await validateWebdavBackupCronExpression();
-        }
-
-        async function validateWebdavBackupCronExpression() {
-            const cronExpr = document.getElementById('webdavBackupCron')?.value.trim() || '';
-            const resultEl = document.getElementById('webdavBackupCronValidationResult');
-            if (!resultEl) return;
-
-            if (!cronExpr) {
-                resultEl.innerHTML = '';
-                resultEl.style.display = 'none';
-                return;
-            }
-
-            const selectedTimeZone = document.getElementById('settingsAppTimezone')?.value || getAppTimeZone();
-            if (!isValidAppTimeZone(selectedTimeZone)) {
-                resultEl.style.display = 'block';
-                resultEl.innerHTML = '<div style="color: #dc3545;">Invalid time zone</div>';
-                return;
-            }
-
-            try {
-                const response = await fetch('/api/settings/validate-cron', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        cron_expression: cronExpr,
-                        time_zone: selectedTimeZone,
-                        expected_fields: 5
-                    })
-                });
-                const data = await response.json();
-                if (data.success && data.valid) {
-                    const previewTimeZone = data.time_zone || selectedTimeZone;
-                    const nextRun = new Date(data.next_run).toLocaleString('zh-CN', {
-                        timeZone: previewTimeZone,
-                        year: 'numeric',
-                        month: '2-digit',
-                        day: '2-digit',
-                        hour: '2-digit',
-                        minute: '2-digit'
-                    });
-                    resultEl.style.display = 'block';
-                    resultEl.innerHTML = `
-                        <div style="color: #28a745;">
-                            ✓ 表达式有效<br>
-                            下次执行: ${nextRun}
-                        </div>
-                    `;
-                } else {
-                    resultEl.style.display = 'block';
-                    const errText = data.error && data.error.message ? data.error.message : (data.error || '表达式无效');
-                    resultEl.innerHTML = `
-                        <div style="color: #dc3545;">
-                            ✗ ${escapeHtml(String(errText))}
-                        </div>
-                    `;
-                }
-            } catch (error) {
-                resultEl.style.display = 'block';
-                resultEl.innerHTML = `
-                    <div style="color: #dc3545;">
-                        ✗ 验证失败: ${escapeHtml(String(error?.message || error || '未知错误'))}
-                    </div>
-                `;
-            }
-        }
-
-        async function testWebdavBackup() {
-            const btn = document.getElementById('testWebdavBackupBtn');
-            const resultEl = document.getElementById('webdavBackupTestResult');
-            if (!btn || btn.disabled) return;
-
-            const draft = buildWebdavBackupDraftConfig();
-
-            if (!draft.url) {
-                showToast('请先填写 WebDAV 目录 URL', 'error');
-                return;
-            }
-            try {
-                const backupUrl = new URL(draft.url);
-                if (!['http:', 'https:'].includes(backupUrl.protocol)) {
-                    showToast('WebDAV 目录 URL 必须是 http(s) 地址', 'error');
-                    return;
-                }
-            } catch (error) {
-                showToast('WebDAV 目录 URL 无效', 'error');
-                return;
-            }
-
-            const originalText = btn.textContent;
-            btn.disabled = true;
-            btn.textContent = '测试中...';
-            if (resultEl) {
-                resultEl.style.display = 'block';
-                resultEl.style.color = '';
-                resultEl.textContent = '正在上传测试文件...';
-            }
-
-            try {
-                const response = await fetch('/api/settings/test-webdav-backup', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        config: draft
-                    })
-                });
-                const data = await response.json();
-                if (data.success) {
-                    const message = data.message || 'WebDAV 测试成功';
-                    showToast(message, 'success');
-                    if (resultEl) {
-                        resultEl.style.display = 'block';
-                        resultEl.style.color = '#28a745';
-                        resultEl.textContent = `✓ ${message}`;
-                    }
-                } else {
-                    const message = data.error && data.error.message ? data.error.message : (data.error || 'WebDAV 测试失败');
-                    handleApiError(data, 'WebDAV 测试失败');
-                    if (resultEl) {
-                        resultEl.style.display = 'block';
-                        resultEl.style.color = '#dc3545';
-                        resultEl.textContent = `✗ ${message}`;
-                    }
-                }
-            } catch (error) {
-                showToast('WebDAV 测试失败', 'error');
-                if (resultEl) {
-                    resultEl.style.display = 'block';
-                    resultEl.style.color = '#dc3545';
-                    resultEl.textContent = `✗ WebDAV 测试失败: ${error.message}`;
-                }
-            } finally {
-                btn.disabled = false;
-                btn.textContent = originalText;
-            }
-        }
-
-        async function uploadWebdavBackupNow() {
-            const btn = document.getElementById('uploadWebdavBackupBtn');
-            const resultEl = document.getElementById('webdavBackupTestResult');
-            if (!btn || btn.disabled) return;
-
-            const draft = buildWebdavBackupDraftConfig();
-            const loginPassword = document.getElementById('webdavBackupVerifyPassword')?.value || '';
-
-            if (!draft.url) {
-                showToast('请先填写 WebDAV 目录 URL', 'error');
-                return;
-            }
-            try {
-                const backupUrl = new URL(draft.url);
-                if (!['http:', 'https:'].includes(backupUrl.protocol)) {
-                    showToast('WebDAV 目录 URL 必须是 http(s) 地址', 'error');
-                    return;
-                }
-            } catch (error) {
-                showToast('WebDAV 目录 URL 无效', 'error');
-                return;
-            }
-            if (!loginPassword) {
-                showToast('手动上传备份需要输入登录密码', 'error');
-                return;
-            }
-
-            const originalText = btn.textContent;
-            btn.disabled = true;
-            btn.textContent = '上传中...';
-            if (resultEl) {
-                resultEl.style.display = 'block';
-                resultEl.style.color = '';
-                resultEl.textContent = '正在上传真实备份文件...';
-            }
-
-            try {
-                const response = await fetch('/api/settings/upload-webdav-backup', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        config: draft,
-                        login_password: loginPassword
-                    })
-                });
-                const data = await response.json();
-                if (data.success) {
-                    const message = data.message || 'WebDAV 备份已上传';
-                    showToast(message, 'success');
-                    if (resultEl) {
-                        resultEl.style.display = 'block';
-                        resultEl.style.color = '#28a745';
-                        resultEl.textContent = `✓ ${message}`;
-                    }
-                    await loadSettings();
-                } else {
-                    const message = data.error && data.error.message ? data.error.message : (data.error || 'WebDAV 备份上传失败');
-                    handleApiError(data, '手动上传失败');
-                    if (resultEl) {
-                        resultEl.style.display = 'block';
-                        resultEl.style.color = '#dc3545';
-                        resultEl.textContent = `✗ ${message}`;
-                    }
-                }
-            } catch (error) {
-                showToast('手动上传失败', 'error');
-                if (resultEl) {
-                    resultEl.style.display = 'block';
-                    resultEl.style.color = '#dc3545';
-                    resultEl.textContent = `✗ 手动上传失败: ${error.message}`;
-                }
-            } finally {
-                btn.disabled = false;
-                btn.textContent = originalText;
-            }
-        }
-
-        function ensureEditForwardToggle() {
-            if (document.getElementById('editForwardEnabled')) return;
-            const statusGroup = document.getElementById('editStatus')?.closest('.form-group');
-            if (!statusGroup) return;
-            statusGroup.insertAdjacentHTML('afterend', `
-                <div class="form-group">
-                    <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
-                        <input type="checkbox" id="editForwardEnabled">
-                        <span class="form-label" style="margin: 0;">启用邮件转发</span>
-                    </label>
-                    <div class="form-hint">开启后会按系统设置转发到邮箱或 Telegram。</div>
-                </div>
-            `);
         }
 
         function renderImportTagOptions() {
@@ -1262,7 +707,7 @@
             const provider = document.getElementById('importProviderSelect')?.value || 'outlook';
             const accountType = document.getElementById('importAccountType')?.value || (provider === 'outlook' ? 'outlook' : 'imap');
             const isTempGroup = isTempImportGroup();
-            const tempProvider = isTempGroup ? (document.getElementById('importChannelSelect').value || 'gptmail') : '';
+            const tempProvider = isTempGroup ? 'cloudflare' : '';
             const cloudflareMode = document.getElementById('importCloudflareImportMode')?.value || 'auto';
             const isCloudflareAutoImport = isTempGroup && tempProvider === 'cloudflare' && cloudflareMode === 'auto';
             const cloudflareChannelId = document.getElementById('importCloudflareChannelSelect')?.value || '';
@@ -1430,7 +875,6 @@
 
         async function showEditAccountModal(accountId) {
             try {
-                ensureEditForwardToggle();
                 const response = await fetch(`/api/accounts/${accountId}`);
                 const data = await response.json();
 
@@ -1839,7 +1283,6 @@
         }
 
         async function loadSettings() {
-            ensureForwardingSettingsUI();
             try {
                 const response = await fetch('/api/settings');
                 const data = await response.json();
@@ -1848,10 +1291,7 @@
                     const appTimeZone = data.settings.app_timezone || getAppTimeZone();
                     setAppTimeZone(appTimeZone);
                     populateTimeZoneOptions(appTimeZone);
-                    document.getElementById('settingsApiKey').value = data.settings.gptmail_api_key || '';
                     document.getElementById('settingsExternalApiKey').value = data.settings.external_api_key || '';
-                    document.getElementById('settingsDuckmailBaseUrl').value = data.settings.duckmail_base_url || '';
-                    document.getElementById('settingsDuckmailApiKey').value = data.settings.duckmail_api_key || '';
                     document.getElementById('settingsCloudflareAiEnabled').checked = String(data.settings.cloudflare_ai_username_enabled) === 'true';
                     document.getElementById('settingsCloudflareAiApiUrl').value = data.settings.cloudflare_ai_username_api_url || '';
                     document.getElementById('settingsCloudflareAiModel').value = data.settings.cloudflare_ai_username_model || '';
@@ -1876,43 +1316,9 @@
                     const retentionEnabled = parseSettingsBoolean(data.settings.normal_mail_local_retention_enabled);
                     document.getElementById('normalMailLocalRetentionEnabled').checked = retentionEnabled;
                     setNormalMailLocalRetentionEnabled(retentionEnabled);
-                    const fallbackForwardSeconds = String((parseInt(data.settings.forward_check_interval_minutes || '5', 10) || 5) * 60);
-                    document.getElementById('forwardingEnabled').checked = String(data.settings.forwarding_enabled) !== 'false';
-                    document.getElementById('forwardCheckIntervalSeconds').value = data.settings.forward_check_interval_seconds || fallbackForwardSeconds;
-                    document.getElementById('forwardExecutionMode').value = data.settings.forward_execution_mode === 'parallel' ? 'parallel' : 'serial';
-                    document.getElementById('forwardParallelWorkers').value = data.settings.forward_parallel_workers || '4';
-                    document.getElementById('forwardAccountDelaySeconds').value = data.settings.forward_account_delay_seconds || '0';
-                    document.getElementById('forwardEmailWindowMinutes').value = data.settings.forward_email_window_minutes || '0';
-                    document.getElementById('forwardIncludeJunkemail').checked = String(data.settings.forward_include_junkemail) === 'true';
-                    document.getElementById('settingsEmailForwardRecipient').value = data.settings.email_forward_recipient || '';
-                    document.getElementById('settingsSmtpHost').value = data.settings.smtp_host || '';
-                    document.getElementById('settingsSmtpPort').value = data.settings.smtp_port || '465';
-                    document.getElementById('settingsSmtpUsername').value = data.settings.smtp_username || '';
-                    document.getElementById('settingsSmtpPassword').value = data.settings.smtp_password || '';
-                    document.getElementById('settingsSmtpProvider').value = normalizeSmtpForwardProvider(data.settings.smtp_provider || 'custom');
-                    document.getElementById('settingsSmtpFromEmail').value = data.settings.smtp_from_email || '';
-                    document.getElementById('settingsSmtpUseTls').checked = String(data.settings.smtp_use_tls) === 'true';
-                    document.getElementById('settingsSmtpUseSsl').checked = String(data.settings.smtp_use_ssl) !== 'false';
-                    document.getElementById('settingsTelegramBotToken').value = data.settings.telegram_bot_token || '';
-                    document.getElementById('settingsTelegramChatId').value = data.settings.telegram_chat_id || '';
-                    document.getElementById('settingsTelegramTopicId').value = data.settings.telegram_topic_id || '';
-                    document.getElementById('settingsTelegramProxyUrl').value = data.settings.telegram_proxy_url || '';
-                    document.getElementById('settingsWecomWebhookUrl').value = data.settings.wecom_webhook_url || '';
-                    document.getElementById('webdavBackupEnabled').checked = String(data.settings.webdav_backup_enabled) === 'true';
-                    document.getElementById('webdavBackupUrl').value = data.settings.webdav_backup_url || '';
-                    document.getElementById('webdavBackupUsername').value = data.settings.webdav_backup_username || '';
-                    document.getElementById('webdavBackupPassword').value = data.settings.webdav_backup_password || '';
-                    document.getElementById('webdavBackupCron').value = data.settings.webdav_backup_cron || '0 3 * * *';
-                    document.getElementById('webdavBackupVerifyPassword').value = '';
-                    lastLoadedWebdavBackupSettings = normalizeWebdavBackupSettings(data.settings);
-                    renderWebdavBackupStatus(data.settings);
-                    setSelectedForwardChannels(data.settings.forward_channels || []);
-
                     const useCron = data.settings.use_cron_schedule === 'true';
                     document.querySelector('input[name="refreshStrategy"][value="' + (useCron ? 'cron' : 'days') + '"]').checked = true;
                     toggleRefreshStrategy();
-                    syncSmtpProviderUI(false);
-                    syncForwardExecutionModeUI();
                     await loadCloudflareChannelsForSettings();
                     await loadNormalMailRetentionStatus();
                 }
@@ -1922,10 +1328,8 @@
         }
 
         async function saveSettings() {
-            ensureForwardingSettingsUI();
             const password = document.getElementById('settingsPassword').value;
             const currentPassword = document.getElementById('settingsCurrentPassword')?.value || '';
-            const apiKey = document.getElementById('settingsApiKey').value.trim();
             const externalApiKey = document.getElementById('settingsExternalApiKey').value.trim();
             const refreshDays = document.getElementById('refreshIntervalDays').value;
             const refreshDelay = document.getElementById('refreshDelaySeconds').value;
@@ -1938,7 +1342,6 @@
             const showGroupId = !!document.getElementById('settingsShowGroupId')?.checked;
             const normalMailLocalRetentionEnabled = !!document.getElementById('normalMailLocalRetentionEnabled')?.checked;
             const settings = {};
-            const forwardChannels = getSelectedForwardChannels();
 
             if (password) {
                 if (!currentPassword) {
@@ -1953,10 +1356,7 @@
                 settings.current_login_password = currentPassword;
             }
 
-            settings.gptmail_api_key = apiKey;
             settings.external_api_key = externalApiKey;
-            settings.duckmail_base_url = document.getElementById('settingsDuckmailBaseUrl').value.trim();
-            settings.duckmail_api_key = document.getElementById('settingsDuckmailApiKey').value.trim();
             settings.cloudflare_ai_username_enabled = !!document.getElementById('settingsCloudflareAiEnabled')?.checked;
             settings.cloudflare_ai_username_api_url = document.getElementById('settingsCloudflareAiApiUrl')?.value.trim() || '';
             settings.cloudflare_ai_username_model = document.getElementById('settingsCloudflareAiModel')?.value.trim() || '';
@@ -1971,31 +1371,6 @@
 
             const days = parseInt(refreshDays, 10);
             const delay = parseInt(refreshDelay, 10);
-            const forwardSeconds = parseInt(document.getElementById('forwardCheckIntervalSeconds').value || '300', 10);
-            const forwardingEnabled = !!document.getElementById('forwardingEnabled')?.checked;
-            const forwardExecutionMode = document.getElementById('forwardExecutionMode')?.value === 'parallel' ? 'parallel' : 'serial';
-            const forwardParallelWorkers = parseInt(document.getElementById('forwardParallelWorkers').value || '4', 10);
-            const forwardAccountDelaySeconds = forwardExecutionMode === 'parallel'
-                ? 0
-                : parseInt(document.getElementById('forwardAccountDelaySeconds').value || '0', 10);
-            const forwardWindowMinutes = parseInt(document.getElementById('forwardEmailWindowMinutes').value || '0', 10);
-            const forwardIncludeJunkemail = !!document.getElementById('forwardIncludeJunkemail')?.checked;
-            const smtpPortValue = document.getElementById('settingsSmtpPort').value.trim();
-            const smtpPort = parseInt(smtpPortValue || '465', 10);
-            const smtpRecipient = document.getElementById('settingsEmailForwardRecipient').value.trim();
-            const smtpHost = document.getElementById('settingsSmtpHost').value.trim();
-            const smtpProvider = normalizeSmtpForwardProvider(document.getElementById('settingsSmtpProvider')?.value || 'custom');
-            const smtpFromEmail = document.getElementById('settingsSmtpFromEmail').value.trim();
-            const smtpUsername = document.getElementById('settingsSmtpUsername').value.trim();
-            const telegramBotToken = document.getElementById('settingsTelegramBotToken').value.trim();
-            const telegramChatId = document.getElementById('settingsTelegramChatId').value.trim();
-            const telegramTopicId = document.getElementById('settingsTelegramTopicId').value.trim();
-            const telegramProxyUrl = document.getElementById('settingsTelegramProxyUrl').value.trim();
-            const wecomWebhookUrl = document.getElementById('settingsWecomWebhookUrl').value.trim();
-            const webdavBackupSettings = getWebdavBackupFormSettings();
-            const webdavBackupChanged = hasWebdavBackupSettingsChanged(webdavBackupSettings);
-            const webdavBackupVerifyPassword = document.getElementById('webdavBackupVerifyPassword')?.value || '';
-
             if (Number.isNaN(days) || days < 1 || days > 90) {
                 showToast('刷新周期必须在 1-90 天之间', 'error');
                 return;
@@ -2008,85 +1383,6 @@
                 showToast('Invalid time zone', 'error');
                 return;
             }
-            if (Number.isNaN(forwardSeconds) || forwardSeconds < 20 || forwardSeconds > 3600) {
-                showToast('转发轮询间隔必须在 20-3600 秒之间', 'error');
-                return;
-            }
-            if (!['serial', 'parallel'].includes(forwardExecutionMode)) {
-                showToast('转发执行模式无效', 'error');
-                return;
-            }
-            if (Number.isNaN(forwardParallelWorkers) || forwardParallelWorkers < 1 || forwardParallelWorkers > 10) {
-                showToast('转发并行 worker 数必须在 1-10 之间', 'error');
-                return;
-            }
-            if (Number.isNaN(forwardAccountDelaySeconds) || forwardAccountDelaySeconds < 0 || forwardAccountDelaySeconds > 60) {
-                showToast('账号间拉取间隔必须在 0-60 秒之间', 'error');
-                return;
-            }
-            if (Number.isNaN(forwardWindowMinutes) || forwardWindowMinutes < 0 || forwardWindowMinutes > 10080) {
-                showToast('转发邮件时间范围必须在 0-10080 分钟之间', 'error');
-                return;
-            }
-            if (forwardingEnabled && forwardChannels.includes('smtp') && !smtpRecipient) {
-                showToast('启用 SMTP 转发时必须填写转发到邮箱', 'error');
-                return;
-            }
-            if (forwardingEnabled && forwardChannels.includes('smtp') && !smtpHost) {
-                showToast('启用 SMTP 转发时必须填写 SMTP 主机', 'error');
-                return;
-            }
-            if (forwardingEnabled && forwardChannels.includes('smtp') && !smtpUsername && !smtpFromEmail) {
-                showToast('至少需要填写 SMTP 用户名或发件人邮箱之一', 'error');
-                return;
-            }
-            if (forwardingEnabled && forwardChannels.includes('smtp') && (Number.isNaN(smtpPort) || smtpPort < 1 || smtpPort > 65535)) {
-                showToast('SMTP 端口无效', 'error');
-                return;
-            }
-            if (forwardingEnabled && forwardChannels.includes('telegram') && !telegramBotToken) {
-                showToast('启用 TG 转发时必须填写 Telegram Bot Token', 'error');
-                return;
-            }
-            if (forwardingEnabled && forwardChannels.includes('telegram') && !telegramChatId) {
-                showToast('启用 TG 转发时必须填写 Telegram Chat ID', 'error');
-                return;
-            }
-            if (telegramTopicId && !/^\d+$/.test(telegramTopicId)) {
-                showToast('Telegram Topic ID 必须是纯数字', 'error');
-                return;
-            }
-            if (forwardingEnabled && forwardChannels.includes('wecom') && !wecomWebhookUrl) {
-                showToast('启用企业微信转发时必须填写 Webhook 地址', 'error');
-                return;
-            }
-            if (webdavBackupChanged) {
-                if (!webdavBackupVerifyPassword) {
-                    showToast('修改 WebDAV 备份设置需要输入登录密码', 'error');
-                    return;
-                }
-                if (webdavBackupSettings.webdav_backup_enabled === 'true' && !webdavBackupSettings.webdav_backup_url) {
-                    showToast('启用 WebDAV 备份时必须填写 WebDAV 目录 URL', 'error');
-                    return;
-                }
-                if (webdavBackupSettings.webdav_backup_enabled === 'true') {
-                    try {
-                        const backupUrl = new URL(webdavBackupSettings.webdav_backup_url);
-                        if (!['http:', 'https:'].includes(backupUrl.protocol)) {
-                            showToast('WebDAV 目录 URL 必须是 http(s) 地址', 'error');
-                            return;
-                        }
-                    } catch (error) {
-                        showToast('WebDAV 目录 URL 无效', 'error');
-                        return;
-                    }
-                }
-                if (webdavBackupSettings.webdav_backup_enabled === 'true' && !webdavBackupSettings.webdav_backup_cron) {
-                    showToast('请输入 WebDAV 备份 Cron 表达式', 'error');
-                    return;
-                }
-            }
-
             settings.refresh_interval_days = days;
             settings.refresh_delay_seconds = delay;
             settings.use_cron_schedule = strategy === 'cron';
@@ -2096,35 +1392,6 @@
             settings.show_account_sort_order = showAccountSortOrder;
             settings.show_group_id = showGroupId;
             settings.normal_mail_local_retention_enabled = normalMailLocalRetentionEnabled;
-            settings.forwarding_enabled = forwardingEnabled;
-            settings.forward_channels = forwardChannels;
-            settings.forward_check_interval_seconds = forwardSeconds;
-            settings.forward_check_interval_minutes = Math.max(1, Math.min(60, Math.ceil(forwardSeconds / 60)));
-            settings.forward_execution_mode = forwardExecutionMode;
-            settings.forward_parallel_workers = forwardParallelWorkers;
-            settings.forward_account_delay_seconds = forwardAccountDelaySeconds;
-            settings.forward_email_window_minutes = forwardWindowMinutes;
-            settings.forward_include_junkemail = forwardIncludeJunkemail;
-            settings.email_forward_recipient = smtpRecipient;
-            settings.smtp_host = smtpHost;
-            settings.smtp_port = Number.isNaN(smtpPort) ? 465 : smtpPort;
-            settings.smtp_username = smtpUsername;
-            settings.smtp_password = document.getElementById('settingsSmtpPassword').value;
-            settings.smtp_provider = smtpProvider;
-            settings.smtp_from_email = smtpFromEmail;
-            settings.smtp_use_tls = document.getElementById('settingsSmtpUseTls').checked;
-            settings.smtp_use_ssl = document.getElementById('settingsSmtpUseSsl').checked;
-            settings.telegram_bot_token = telegramBotToken;
-            settings.telegram_chat_id = telegramChatId;
-            settings.telegram_topic_id = telegramTopicId;
-            settings.telegram_proxy_url = telegramProxyUrl;
-            settings.wecom_webhook_url = wecomWebhookUrl;
-
-            if (webdavBackupChanged) {
-                Object.assign(settings, webdavBackupSettings);
-                settings.webdav_backup_verify_password = webdavBackupVerifyPassword;
-            }
-
             if (strategy === 'cron') {
                 if (!refreshCron) {
                     showToast('请输入 Cron 表达式', 'error');
@@ -2218,109 +1485,6 @@
                 showToast('时间展示已生效，定时任务重启后生效', 'success');
             }
             hideSettingsModal();
-        }
-
-        function buildForwardingDraftConfig() {
-            const smtpPortValue = document.getElementById('settingsSmtpPort').value.trim();
-            const smtpPort = parseInt(smtpPortValue || '465', 10);
-            return {
-                smtp: {
-                    provider: document.getElementById('settingsSmtpProvider')?.value || 'custom',
-                    recipient: document.getElementById('settingsEmailForwardRecipient').value.trim(),
-                    host: document.getElementById('settingsSmtpHost').value.trim(),
-                    port: Number.isNaN(smtpPort) ? null : smtpPort,
-                    username: document.getElementById('settingsSmtpUsername').value.trim(),
-                    password: document.getElementById('settingsSmtpPassword').value,
-                    from_email: document.getElementById('settingsSmtpFromEmail').value.trim(),
-                    use_tls: !!document.getElementById('settingsSmtpUseTls')?.checked,
-                    use_ssl: !!document.getElementById('settingsSmtpUseSsl')?.checked,
-                },
-                telegram: {
-                    bot_token: document.getElementById('settingsTelegramBotToken').value.trim(),
-                    chat_id: document.getElementById('settingsTelegramChatId').value.trim(),
-                    topic_id: document.getElementById('settingsTelegramTopicId').value.trim(),
-                    proxy_url: document.getElementById('settingsTelegramProxyUrl').value.trim(),
-                },
-                wecom: {
-                    webhook_url: document.getElementById('settingsWecomWebhookUrl').value.trim(),
-                }
-            };
-        }
-
-        async function testForwardChannel(channel) {
-            const btn = document.getElementById(
-                channel === 'smtp'
-                    ? 'testSmtpBtn'
-                    : (channel === 'telegram' ? 'testTelegramBtn' : 'testWecomBtn')
-            );
-            if (!btn || btn.disabled) return;
-
-            const draft = buildForwardingDraftConfig();
-            if (channel === 'smtp') {
-                if (!draft.smtp.recipient) {
-                    showToast('请先填写 SMTP 转发到邮箱', 'error');
-                    return;
-                }
-                if (!draft.smtp.host) {
-                    showToast('请先填写 SMTP 主机', 'error');
-                    return;
-                }
-                if (!draft.smtp.username && !draft.smtp.from_email) {
-                    showToast('请至少填写 SMTP 用户名或发件人邮箱', 'error');
-                    return;
-                }
-                if (!draft.smtp.port || draft.smtp.port < 1 || draft.smtp.port > 65535) {
-                    showToast('SMTP 端口无效', 'error');
-                    return;
-                }
-            } else if (channel === 'telegram') {
-                if (!draft.telegram.bot_token) {
-                    showToast('请先填写 Telegram Bot Token', 'error');
-                    return;
-                }
-                if (!draft.telegram.chat_id) {
-                    showToast('请先填写 Telegram Chat ID', 'error');
-                    return;
-                }
-                if (draft.telegram.topic_id && !/^\d+$/.test(draft.telegram.topic_id)) {
-                    showToast('Telegram Topic ID 必须是纯数字', 'error');
-                    return;
-                }
-            } else if (channel === 'wecom') {
-                if (!draft.wecom.webhook_url) {
-                    showToast('请先填写企业微信 Webhook 地址', 'error');
-                    return;
-                }
-            } else {
-                showToast('未知转发渠道', 'error');
-                return;
-            }
-
-            const originalText = btn.textContent;
-            btn.disabled = true;
-            btn.textContent = '发送中...';
-
-            try {
-                const response = await fetch('/api/settings/test-forward-channel', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        channel,
-                        config: draft
-                    })
-                });
-                const data = await response.json();
-                if (data.success) {
-                    showToast(data.message || '测试成功', 'success');
-                } else {
-                    handleApiError(data, '测试失败');
-                }
-            } catch (error) {
-                showToast('测试失败', 'error');
-            } finally {
-                btn.disabled = false;
-                btn.textContent = originalText;
-            }
         }
 
         function formatRelativeTime(timestamp) {

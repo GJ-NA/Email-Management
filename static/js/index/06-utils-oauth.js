@@ -1,4 +1,4 @@
-        /* global accountsCache, currentGroupId, escapeHtml, groups, handleApiError, hideModal, invalidateAccountCaches, invalidateRefreshTokenPreview, isTempEmailGroup, loadAccountsByGroup, loadGroups, loadRefreshStatusList, oauthPreviewAccount, refreshVisibleAccountList, renderRefreshTokenPreview, setModalVisible, showModal, showToast, updateGroupSelects */
+        /* global accountsCache, confirmDeleteCurrentEmail, copyTextToClipboard, currentAccount, currentEmailId, currentEmails, currentGroupId, escapeHtml, escapeJs, getAppTimeZone, groups, isMobileLayout, isTempEmailGroup, refreshEmails, selectAccount, selectEmail, selectGroup, showAddAccountModal, showAddGroupModal, showEmailShareManagementModal, showExportModal, showRefreshModal, showSettingsModal, showTagManagementModal, showToast, toggleEmailUnreadFilter, toggleGroupPanelCollapse, toggleTheme */
 
         // ==================== 工具函数 ====================
 
@@ -48,520 +48,554 @@
             }
         }
 
-        // ==================== OAuth Refresh Token 相关 ====================
+        // ==================== 验证码 (OTP) 智能提取与一键复制 ====================
 
-        let oauthReauthorizeAccount = null;
-
-        function isOAuthReauthorizeMode() {
-            return !!(oauthReauthorizeAccount && oauthReauthorizeAccount.id);
+        function stripHtmlForOtp(rawText) {
+            let text = String(rawText || '');
+            if (!text) return '';
+            if (text.includes('<')) {
+                text = text
+                    .replace(/<head[\s\S]*?<\/head>/gi, '\n')
+                    .replace(/<style[\s\S]*?<\/style>/gi, '\n')
+                    .replace(/<script[\s\S]*?<\/script>/gi, '\n')
+                    .replace(/<!--[\s\S]*?-->/g, ' ')
+                    .replace(/<(?:br\s*\/?|\/(?:p|div|tr|td|th|li|h[1-6]|section|article|blockquote))>/gi, '\n')
+                    .replace(/<[^>]+>/g, ' ');
+            }
+            return text
+                .replace(/&nbsp;/gi, ' ')
+                .replace(/&amp;/gi, '&')
+                .replace(/&lt;/gi, '<')
+                .replace(/&gt;/gi, '>')
+                .replace(/&quot;/gi, '"')
+                .replace(/&#(?:39|x27);/gi, "'")
+                .replace(/https?:\/\/[^\s"'<>]+/gi, ' ')
+                .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, ' ')
+                .replace(/\r\n?/g, '\n')
+                .replace(/[ \t\f\v]+/g, ' ')
+                .replace(/\n[ \t]+/g, '\n')
+                .replace(/\n{3,}/g, '\n\n')
+                .trim();
         }
 
-        function setOAuthElementDisplay(id, visible, displayValue = '') {
-            const el = document.getElementById(id);
-            if (el) {
-                el.style.display = visible ? displayValue : 'none';
+        function normalizeOtpToken(raw) {
+            const trimmed = String(raw || '').trim();
+            if (/^\d{3}[-\s]\d{3}$/.test(trimmed)) {
+                return trimmed.replace(/[-\s]/g, '');
             }
+            if (/^\d{4}[-\s]\d{4}$/.test(trimmed)) {
+                return trimmed.replace(/[-\s]/g, '');
+            }
+            if (/^G-(\d{6})$/i.test(trimmed)) {
+                return trimmed.slice(2);
+            }
+            return trimmed;
         }
 
-        function applyOAuthModalModeUI() {
-            const reauthMode = isOAuthReauthorizeMode();
-            const titleEl = document.getElementById('oauthModalTitle');
-            const sectionTitleEl = document.getElementById('oauthAccountSectionTitle');
-            const sectionHintEl = document.getElementById('oauthAccountSectionHint');
-            const emailLabelEl = document.getElementById('oauthEmailLabel');
-            const emailInput = document.getElementById('oauthEmailInput');
-            const passwordLabelEl = document.getElementById('oauthPasswordLabel');
-            const passwordInput = document.getElementById('oauthPasswordInput');
-            const exchangeBtn = document.getElementById('exchangeTokenBtn');
-            const saveBtn = document.getElementById('saveTokenAccountBtn');
-
-            if (titleEl) titleEl.textContent = reauthMode ? '🔑 重新授权 Outlook 账号' : '🔑 授权并保存 Outlook 账号';
-            if (sectionTitleEl) sectionTitleEl.textContent = reauthMode ? '当前账号' : '待入库账号';
-            if (sectionHintEl) {
-                sectionHintEl.textContent = reauthMode
-                    ? '请确认当前账号邮箱，并粘贴授权后的回调 URL。系统会保存新授权并自动执行一次 Token 刷新验证。'
-                    : '换取并预览只需要粘贴授权后的回调 URL。邮箱、密码和目标分组仅在保存账号时使用，可稍后补充。';
-            }
-            if (emailLabelEl) emailLabelEl.textContent = reauthMode ? '当前邮箱账号' : '邮箱账号（保存时可选）';
-            if (emailInput) {
-                emailInput.readOnly = reauthMode;
-                emailInput.value = reauthMode ? (oauthReauthorizeAccount.email || '') : '';
-                if (reauthMode) {
-                    emailInput.style.cursor = 'pointer';
-                    emailInput.title = '点击复制';
-                    emailInput.onclick = function () { copyOauthField('oauthEmailInput', '邮箱已复制'); };
-                } else {
-                    emailInput.style.cursor = '';
-                    emailInput.title = '';
-                    emailInput.onclick = null;
-                }
-            }
-
-            // 密码字段：重新授权模式下用掩码+小眼睛控制，支持点击复制
-            if (passwordLabelEl) passwordLabelEl.textContent = reauthMode ? '密码' : '密码（保存时可选）';
-            const revealOauthPasswordBtn = document.getElementById('revealOauthPasswordBtn');
-            if (passwordInput) {
-                passwordInput.type = 'text';
-                passwordInput.readOnly = reauthMode;
-                passwordInput.placeholder = reauthMode ? '' : '输入邮箱密码';
-                if (reauthMode) {
-                    const pw = oauthReauthorizeAccount.password || '';
-                    const mask = '*'.repeat(Math.max(6, pw.length));
-                    passwordInput.value = mask;
-                    passwordInput.dataset.secretValue = pw;
-                    passwordInput.dataset.secretRevealed = 'false';
-                    passwordInput.style.cursor = 'pointer';
-                    passwordInput.title = '点击复制';
-                    passwordInput.onclick = function () { copyOauthField('oauthPasswordInput', '密码已复制'); };
-                } else {
-                    passwordInput.value = '';
-                    passwordInput.type = 'password';
-                    delete passwordInput.dataset.secretValue;
-                    delete passwordInput.dataset.secretRevealed;
-                    passwordInput.style.cursor = '';
-                    passwordInput.title = '';
-                    passwordInput.onclick = null;
-                }
-            }
-            if (revealOauthPasswordBtn) {
-                revealOauthPasswordBtn.style.display = reauthMode ? '' : 'none';
-                revealOauthPasswordBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
-                revealOauthPasswordBtn.title = '显示密码';
-                revealOauthPasswordBtn.setAttribute('aria-label', '显示密码');
-            }
-            setOAuthElementDisplay('copyOauthEmailBtn', reauthMode);
-
-            setOAuthElementDisplay('oauthTargetGroup', !reauthMode);
-            setOAuthElementDisplay('oauthForwardGroup', !reauthMode, 'flex');
-            setOAuthElementDisplay('oauthPreviewPasswordGroup', !reauthMode);
-            setOAuthElementDisplay('oauthPreviewGroupGroup', !reauthMode);
-
-            if (exchangeBtn) {
-                exchangeBtn.disabled = false;
-                exchangeBtn.textContent = '换取并预览';
-                exchangeBtn.style.display = reauthMode ? 'none' : '';
-            }
-            if (saveBtn) {
-                saveBtn.disabled = false;
-                saveBtn.textContent = reauthMode ? '更新授权并刷新' : '直接保存（自动换取）';
-            }
-        }
-
-        function copyOauthField(inputId, successMessage) {
-            const input = document.getElementById(inputId);
-            if (!input) return;
-            const text = input.dataset.secretValue || input.value || '';
-            if (!text) {
-                showToast('内容为空，无法复制', 'error');
-                return;
-            }
-            if (typeof copyTextToClipboard === 'function') {
-                copyTextToClipboard(text, successMessage);
+        function isLikelyOtpCandidate(rawCode, textBefore = '', textAfter = '') {
+            const raw = String(rawCode || '').trim();
+            const token = normalizeOtpToken(raw);
+            if (!/^[A-Za-z0-9]{4,8}$/.test(token)) return false;
+            const digitCount = (token.match(/\d/g) || []).length;
+            const letterCount = (token.match(/[A-Za-z]/g) || []).length;
+            if (letterCount === 0) {
+                if (digitCount < 4) return false;
             } else {
-                input.select();
-                document.execCommand('copy');
-                showToast(successMessage, 'success');
+                // 字母+数字混合验证码（如 5689f3 / A7B92K / a9b4c2）：至少 5 位且至少含 2 个数字
+                if (token.length < 5) return false;
+                const isHexSix = /^[0-9a-fA-F]{6,8}$/.test(token);
+                if (digitCount < (isHexSix ? 2 : 3)) return false;
+                // 排除常见版本号（如 v2026 / v1024）
+                if (/^v\d+$/i.test(token)) return false;
             }
+            // 排除常见年份（如 1999、2024、2026）
+            if (/^(19|20)\d{2}$/.test(token)) return false;
+            // 排除颜色码、金额、版本号、路径、日期、时间片段
+            if (/[#$¥€£@/.]$/.test(textBefore)) return false;
+            if (/\d[-/:]\s*$/.test(textBefore)) return false;
+            if (/^[-/:]\d/.test(textAfter)) return false;
+            // 排除时长、尺寸、金额等带单位的数字（如 10 minutes / 300 秒 / 1000 px）
+            if (/^\s*(?:分钟|分|秒钟|秒|小时|时|天|日|周|个月|月|年|元|块|美元|人民币|min(?:ute)?s?|sec(?:ond)?s?|hr?s?|hours?|days?|weeks?|months?|years?|px|em|rem|pt|%|mb|kb|gb|tb|usd|eur|cny|rmb)\b/i.test(textAfter)) {
+                return false;
+            }
+            return true;
         }
 
-        function toggleOauthPasswordVisibility() {
-            const input = document.getElementById('oauthPasswordInput');
-            const button = document.getElementById('revealOauthPasswordBtn');
-            if (!input || !button) return;
-
-            const isRevealed = input.dataset.secretRevealed === 'true';
-            const secretValue = input.dataset.secretValue || '';
-            const mask = '*'.repeat(Math.max(6, secretValue.length));
-
-            if (isRevealed) {
-                input.value = mask;
-                input.dataset.secretRevealed = 'false';
-                button.title = '显示密码';
-                button.setAttribute('aria-label', '显示密码');
-                button.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
-            } else {
-                input.value = secretValue;
-                input.dataset.secretRevealed = 'true';
-                button.title = '隐藏密码';
-                button.setAttribute('aria-label', '隐藏密码');
-                button.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"></path><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"></path><path d="M9.5 5.5A10.5 10.5 0 0 1 12 5c6 0 9.5 7 9.5 7a17.6 17.6 0 0 1-2.1 3"></path><path d="M6.5 6.5C3.8 8.3 2.5 12 2.5 12s3.5 7 9.5 7a10 10 0 0 0 4.5-1.1"></path></svg>';
-            }
-        }
-
-        function invalidateRefreshTokenPreview() {
-            oauthPreviewAccount = null;
-            const resultEl = document.getElementById('refreshTokenResult');
-            if (resultEl) {
-                resultEl.style.display = 'none';
-            }
-        }
-
-        function renderRefreshTokenPreview() {
-            if (!oauthPreviewAccount) {
-                invalidateRefreshTokenPreview();
-                return;
-            }
-            const resultEl = document.getElementById('refreshTokenResult');
-            const saveBtn = document.getElementById('saveTokenAccountBtn');
-            if (isOAuthReauthorizeMode()) {
-                if (resultEl) {
-                    resultEl.style.display = 'none';
+        function findOtpInWindow(text, { digitsOnly = false } = {}) {
+            if (!text) return '';
+            const pattern = digitsOnly
+                ? /(?<![A-Za-z0-9])(G-\d{6}|\d{3}[-\s]\d{3}|\d{4}[-\s]\d{4}|\d{4,8})(?![A-Za-z0-9])/gi
+                : /(?<![A-Za-z0-9])(G-\d{6}|\d{3}[-\s]\d{3}|\d{4}[-\s]\d{4}|(?=(?:[A-Za-z0-9]*\d){2,})[A-Za-z0-9]{4,8})(?![A-Za-z0-9])/gi;
+            let match;
+            while ((match = pattern.exec(text)) !== null) {
+                const raw = match[1];
+                const before = text.slice(Math.max(0, match.index - 12), match.index);
+                const after = text.slice(match.index + raw.length, match.index + raw.length + 24);
+                if (isLikelyOtpCandidate(raw, before, after)) {
+                    return normalizeOtpToken(raw);
                 }
-                if (saveBtn) {
-                    saveBtn.disabled = false;
-                }
-                return;
             }
-            const group = groups.find(item => item.id === oauthPreviewAccount.group_id);
-            const fallbackGroupId = Number.parseInt(String(oauthPreviewAccount.group_id ?? ''), 10);
-            document.getElementById('oauthPreviewEmail').value = oauthPreviewAccount.email || '';
-            document.getElementById('oauthPreviewPassword').value = oauthPreviewAccount.password || '';
-            document.getElementById('oauthPreviewClientId').value = oauthPreviewAccount.client_id || '';
-            document.getElementById('oauthPreviewGroup').value = group?.name || (Number.isFinite(fallbackGroupId) ? String(fallbackGroupId) : '');
-            document.getElementById('oauthPreviewRefreshToken').value = oauthPreviewAccount.refresh_token || '';
-            if (resultEl) {
-                resultEl.style.display = 'block';
-            }
+            return '';
         }
 
-        // 显示获取 Refresh Token 模态框
-        async function showGetRefreshTokenModal(options = {}) {
-            const reauthorizeAccount = options.reauthorizeAccount || null;
-            oauthReauthorizeAccount = reauthorizeAccount && reauthorizeAccount.id
-                ? {
-                    id: Number(reauthorizeAccount.id),
-                    email: String(reauthorizeAccount.email || ''),
-                    password: String(reauthorizeAccount.password || '')
+        function extractVerificationCode(subject = '', bodyText = '') {
+            const cleanSubject = stripHtmlForOtp(subject).replace(/\n+/g, ' ').trim();
+            const cleanBody = stripHtmlForOtp(bodyText);
+            const combined = `${cleanSubject}\n${cleanBody}`.trim();
+            if (!combined) return '';
+
+            const otpKeywordRegex = /(?:验证码|校验码|动态码|安全码|确认码|一次性密码|登录码|激活码|认证码|口令|verification\s*code|security\s*code|passcode|one[- ]time\s*(?:code|password|passcode)|otp|pin\s*code|confirmation\s*code|login\s*code|auth(?:entication)?\s*code|sign[- ]in\s*code|verify\s*code|access\s*code)/gi;
+
+            // 1. 关键词在前（允许中间有简短引导语，如 "to continue:", "for ChatGPT is:", "（10分钟内有效）："）
+            let kwMatch;
+            while ((kwMatch = otpKeywordRegex.exec(combined)) !== null) {
+                const start = kwMatch.index + kwMatch[0].length;
+                const windowText = combined.slice(start, start + 110);
+                const sentenceBreak = windowText.search(/[.。!?！？]\s+(?=[A-Za-z\u4e00-\u9fa5])/);
+                if (sentenceBreak > 0) {
+                    const beforeBreak = windowText.slice(0, sentenceBreak);
+                    const hitBeforeBreak = findOtpInWindow(beforeBreak);
+                    if (hitBeforeBreak) return hitBeforeBreak;
                 }
-                : null;
+                const hit = findOtpInWindow(windowText);
+                if (hit) return hit;
+            }
 
-            showModal('getRefreshTokenModal');
-
-            // 重置表单
-            document.getElementById('oauthEmailInput').value = oauthReauthorizeAccount?.email || '';
-            document.getElementById('oauthPasswordInput').value = '';
-            document.getElementById('redirectUrlInput').value = '';
-            document.getElementById('oauthForwardEnabled').checked = false;
-            invalidateRefreshTokenPreview();
-            applyOAuthModalModeUI();
-
-            // 重置按钮状态
-            const btn = document.getElementById('exchangeTokenBtn');
-            btn.disabled = false;
-            const saveBtn = document.getElementById('saveTokenAccountBtn');
-
-            const groupSelect = document.getElementById('tokenSaveGroupSelect');
-            if (groupSelect && !isOAuthReauthorizeMode()) {
-                const nonTempGroups = groups.filter(group => group.name !== '临时邮箱');
-                const fallbackGroupId = (!isTempEmailGroup && currentGroupId && nonTempGroups.find(group => group.id === currentGroupId))
-                    ? currentGroupId
-                    : (nonTempGroups[0]?.id || '');
-                if (fallbackGroupId) {
-                    groupSelect.value = fallbackGroupId;
+            // 2. 验证码在关键词之前（如 "739104 is your security code" / "482910 为您的验证码"）
+            const flatCombined = combined.replace(/\s+/g, ' ');
+            const afterKeywordRegex = /(?<![A-Za-z0-9])(G-\d{6}|\d{3}[-\s]\d{3}|\d{4}[-\s]\d{4}|(?=(?:[A-Za-z0-9]*\d){2,})[A-Za-z0-9]{4,8})(?![A-Za-z0-9])[^.\n]{0,36}(?:is\s+your\s+(?:temporary\s+)?(?:verification|security|login|sign[- ]in|confirmation|one[- ]time)?\s*(?:code|passcode|otp)|为您的验证码|是您的验证码|用于验证|验证码)/gi;
+            let afterMatch;
+            while ((afterMatch = afterKeywordRegex.exec(flatCombined)) !== null) {
+                const raw = afterMatch[1];
+                const before = flatCombined.slice(Math.max(0, afterMatch.index - 12), afterMatch.index);
+                const after = flatCombined.slice(afterMatch.index + raw.length, afterMatch.index + raw.length + 24);
+                if (isLikelyOtpCandidate(raw, before, after)) {
+                    return normalizeOtpToken(raw);
                 }
             }
 
-            // 获取授权 URL
-            try {
-                const response = await fetch('/api/oauth/auth-url');
-                const data = await response.json();
+            // 3. 明确具有验证意图的邮件：优先提取主题数字、正文独立行数字、或正文前段数字
+            const hasOtpIntent = /(?:验证码|校验码|动态码|安全码|确认码|一次性密码|verification\s*code|security\s*code|passcode|one[- ]time|otp|login\s*code|sign[- ]in\s*code|confirmation\s*code|auth(?:entication)?\s*code|verify\s+your\s+(?:email|account|identity)|confirm\s+your\s+(?:email|account|sign[- ]in))/i.test(combined);
+            if (hasOtpIntent) {
+                const subjectHit = findOtpInWindow(cleanSubject, { digitsOnly: true });
+                if (subjectHit) return subjectHit;
 
-                if (data.success) {
-                    document.getElementById('authUrlInput').value = data.auth_url;
-                } else {
-                    showToast('获取授权链接失败', 'error');
-                }
-            } catch (error) {
-                showToast('获取授权链接失败', 'error');
-            }
-        }
-
-        // 隐藏获取 Refresh Token 模态框
-        function hideGetRefreshTokenModal() {
-            oauthReauthorizeAccount = null;
-            hideModal('getRefreshTokenModal');
-            applyOAuthModalModeUI();
-        }
-
-        async function showReauthorizeAccountModal(account) {
-            const normalizedAccount = typeof account === 'object'
-                ? account
-                : { id: account, email: arguments.length > 1 ? arguments[1] : '' };
-            const accountId = Number(normalizedAccount.id || 0);
-            if (!Number.isFinite(accountId) || accountId <= 0) {
-                showToast('账号信息无效，无法重新授权', 'error');
-                return;
-            }
-
-            let accountPassword = normalizedAccount.password || '';
-            if (!accountPassword) {
-                try {
-                    const response = await fetch(`/api/accounts/${accountId}`);
-                    const data = await response.json();
-                    if (data.success && data.account) {
-                        accountPassword = data.account.password || '';
-                        if (!normalizedAccount.email) {
-                            normalizedAccount.email = data.account.email || '';
-                        }
+                // 优先匹配独占一行的验证码（常见于 HTML 卡片样式）
+                const lines = cleanBody.split('\n');
+                for (const line of lines) {
+                    const trimmedLine = line.trim();
+                    if (/^(?:G-\d{6}|\d{3}[-\s]\d{3}|\d{4}[-\s]\d{4}|\d{4,8})$/.test(trimmedLine) && isLikelyOtpCandidate(trimmedLine)) {
+                        return normalizeOtpToken(trimmedLine);
                     }
-                } catch (e) {
-                    // 获取密码失败时继续，密码字段将为空
                 }
+
+                // 其次匹配正文前 320 字内独立数字验证码
+                const bodyHead = cleanBody.slice(0, 320);
+                const bodyHit = findOtpInWindow(bodyHead, { digitsOnly: true });
+                if (bodyHit) return bodyHit;
             }
 
-            await showGetRefreshTokenModal({
-                reauthorizeAccount: {
-                    id: accountId,
-                    email: normalizedAccount.email || '',
-                    password: accountPassword
+            return '';
+        }
+
+        function copyVerificationCode(code, event) {
+            if (event) {
+                event.preventDefault();
+                event.stopPropagation();
+            }
+            const normalized = String(code || '').trim();
+            if (!normalized) return;
+
+            const feedback = () => {
+                if (typeof showToast === 'function') {
+                    showToast(`验证码 ${normalized} 已复制`, 'success');
+                }
+            };
+
+            if (typeof copyTextToClipboard === 'function') {
+                copyTextToClipboard(normalized, `验证码 ${normalized} 已复制`);
+                return;
+            }
+            if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+                navigator.clipboard.writeText(normalized).then(feedback).catch(() => {
+                    if (typeof showToast === 'function') showToast('复制失败，请手动复制', 'error');
+                });
+            }
+        }
+
+        // ==================== 全局命令面板 (Ctrl+K / Cmd+K) ====================
+
+        let commandPaletteItems = [];
+        let commandPaletteActiveIndex = 0;
+
+        function buildCommandPaletteItems(query = '') {
+            const q = String(query || '').trim().toLowerCase();
+            const items = [];
+
+            const actions = [
+                {
+                    id: 'act-refresh-mail',
+                    group: '快捷操作',
+                    title: '刷新当前邮箱邮件',
+                    meta: 'R',
+                    dot: '#2563eb',
+                    run: () => typeof refreshEmails === 'function' && refreshEmails(),
+                },
+                {
+                    id: 'act-theme',
+                    group: '快捷操作',
+                    title: '切换浅色 / 深色 / 跟随系统主题',
+                    meta: '外观',
+                    dot: '#8b5cf6',
+                    run: () => typeof toggleTheme === 'function' && toggleTheme(),
+                },
+                {
+                    id: 'act-unread',
+                    group: '快捷操作',
+                    title: '切换仅看未读邮件',
+                    meta: '筛选',
+                    dot: '#0ea5e9',
+                    run: () => typeof toggleEmailUnreadFilter === 'function' && toggleEmailUnreadFilter(),
+                },
+                {
+                    id: 'act-import',
+                    group: '快捷操作',
+                    title: '导入邮箱账号',
+                    meta: '账号',
+                    dot: '#10b981',
+                    run: () => typeof showAddAccountModal === 'function' && showAddAccountModal(),
+                },
+                {
+                    id: 'act-add-group',
+                    group: '快捷操作',
+                    title: '新建分组',
+                    meta: '分组',
+                    dot: '#10b981',
+                    run: () => typeof showAddGroupModal === 'function' && showAddGroupModal(),
+                },
+                {
+                    id: 'act-refresh-tokens',
+                    group: '快捷操作',
+                    title: '打开 Token 刷新管理',
+                    meta: '管理',
+                    dot: '#f59e0b',
+                    run: () => typeof showRefreshModal === 'function' && showRefreshModal(),
+                },
+                {
+                    id: 'act-shares',
+                    group: '快捷操作',
+                    title: '打开邮箱分享管理',
+                    meta: '分享',
+                    dot: '#06b6d4',
+                    run: () => typeof showEmailShareManagementModal === 'function' && showEmailShareManagementModal(),
+                },
+                {
+                    id: 'act-export',
+                    group: '快捷操作',
+                    title: '导出邮箱账号',
+                    meta: '数据',
+                    dot: '#6366f1',
+                    run: () => typeof showExportModal === 'function' && showExportModal(),
+                },
+                {
+                    id: 'act-tags',
+                    group: '快捷操作',
+                    title: '管理标签',
+                    meta: '整理',
+                    dot: '#ec4899',
+                    run: () => typeof showTagManagementModal === 'function' && showTagManagementModal(),
+                },
+                {
+                    id: 'act-settings',
+                    group: '快捷操作',
+                    title: '打开系统设置',
+                    meta: '设置',
+                    dot: '#64748b',
+                    run: () => typeof showSettingsModal === 'function' && showSettingsModal(),
+                },
+                {
+                    id: 'act-sidebar',
+                    group: '快捷操作',
+                    title: '折叠 / 展开分组侧栏',
+                    meta: '布局',
+                    dot: '#64748b',
+                    run: () => typeof toggleGroupPanelCollapse === 'function' && toggleGroupPanelCollapse(),
+                },
+            ];
+
+            actions.forEach(item => {
+                if (!q || `${item.title} ${item.meta} ${item.group}`.toLowerCase().includes(q)) {
+                    items.push(item);
                 }
             });
-        }
 
-        function showReauthorizeAccountModalFromEdit() {
-            const accountId = document.getElementById('editAccountId')?.value || '';
-            const accountEmail = document.getElementById('editEmail')?.value || '';
-            const passwordInput = document.getElementById('editPassword');
-            const accountPassword = passwordInput?.dataset.secretValue || '';
-            showReauthorizeAccountModal({ id: accountId, email: accountEmail, password: accountPassword });
-        }
-
-        // 复制授权 URL
-        function copyAuthUrl() {
-            const input = document.getElementById('authUrlInput');
-            input.select();
-            document.execCommand('copy');
-            showToast('授权链接已复制到剪贴板', 'success');
-        }
-
-        // 打开授权 URL
-        function openAuthUrl() {
-            const url = document.getElementById('authUrlInput').value;
-            if (url) {
-                window.open(url, '_blank');
-                showToast('已在新窗口打开授权页面', 'info');
-            }
-        }
-
-        // 换取 Token
-        async function exchangeToken(options = {}) {
-            if (isOAuthReauthorizeMode()) {
-                return reauthorizeExistingAccount();
+            if (typeof groups !== 'undefined' && Array.isArray(groups)) {
+                groups.forEach(group => {
+                    const name = String(group.name || '');
+                    if (!q || name.toLowerCase().includes(q)) {
+                        items.push({
+                            id: `grp-${group.id}`,
+                            group: '切换到分组',
+                            title: name,
+                            meta: `${group.account_count || 0} 个账号`,
+                            dot: group.color || '#2563eb',
+                            run: () => typeof selectGroup === 'function' && selectGroup(group.id),
+                        });
+                    }
+                });
             }
 
-            const { silentSuccess = false, keepSavingState = false } = options;
-            const email = document.getElementById('oauthEmailInput').value.trim();
-            const password = document.getElementById('oauthPasswordInput').value;
-            const redirectUrl = document.getElementById('redirectUrlInput').value.trim();
-            const groupId = parseInt(document.getElementById('tokenSaveGroupSelect')?.value || '0', 10);
-            const forwardEnabled = !!document.getElementById('oauthForwardEnabled')?.checked;
+            if (typeof accountsCache !== 'undefined' && accountsCache && typeof accountsCache === 'object') {
+                const seen = new Set();
+                const allAccounts = [];
+                Object.values(accountsCache).forEach(entry => {
+                    const list = Array.isArray(entry) ? entry : (Array.isArray(entry?.accounts) ? entry.accounts : []);
+                    list.forEach(acc => {
+                        if (acc && acc.email && !seen.has(acc.email)) {
+                            seen.add(acc.email);
+                            allAccounts.push(acc);
+                        }
+                    });
+                });
 
-            if (!redirectUrl) {
-                showToast('请先粘贴授权后的完整 URL', 'error');
+                let matchedAccounts = 0;
+                for (const acc of allAccounts) {
+                    if (matchedAccounts >= 20) break;
+                    const haystack = `${acc.email} ${acc.remark || ''}`.toLowerCase();
+                    if (!q || haystack.includes(q)) {
+                        matchedAccounts += 1;
+                        items.push({
+                            id: `acc-${acc.id || acc.email}`,
+                            group: '打开邮箱',
+                            title: acc.email,
+                            meta: acc.remark ? acc.remark.slice(0, 18) : (acc.provider || 'outlook'),
+                            dot: acc.email === currentAccount ? '#2563eb' : '#94a3b8',
+                            run: () => {
+                                if (typeof selectAccount === 'function') {
+                                    selectAccount(acc.email);
+                                }
+                            },
+                        });
+                    }
+                }
+            }
+
+            return items;
+        }
+
+        function renderCommandPaletteList(query = '') {
+            const listEl = document.getElementById('commandPaletteList');
+            const countEl = document.getElementById('commandPaletteCount');
+            if (!listEl) return;
+
+            commandPaletteItems = buildCommandPaletteItems(query);
+            commandPaletteActiveIndex = Math.min(commandPaletteActiveIndex, Math.max(0, commandPaletteItems.length - 1));
+
+            if (countEl) {
+                countEl.textContent = `${commandPaletteItems.length} 项`;
+            }
+
+            if (!commandPaletteItems.length) {
+                listEl.innerHTML = '<div class="command-palette__empty">未找到匹配的分组、邮箱或命令</div>';
                 return;
             }
 
-            const btn = document.getElementById('exchangeTokenBtn');
-            const saveBtn = document.getElementById('saveTokenAccountBtn');
-            btn.disabled = true;
-            if (!keepSavingState && saveBtn) {
-                saveBtn.disabled = true;
+            let html = '';
+            let currentGroup = '';
+            commandPaletteItems.forEach((item, index) => {
+                if (item.group !== currentGroup) {
+                    currentGroup = item.group;
+                    html += `<div class="command-palette__group-label">${escapeHtml(currentGroup)}</div>`;
+                }
+                const isActive = index === commandPaletteActiveIndex;
+                html += `
+                    <button type="button" class="command-palette__item ${isActive ? 'is-active' : ''}"
+                        role="option" aria-selected="${isActive ? 'true' : 'false'}"
+                        data-cmd-index="${index}">
+                        <span class="command-palette__item-main">
+                            <span class="command-palette__item-dot" style="background:${escapeHtml(item.dot || '#2563eb')}"></span>
+                            <span class="command-palette__item-title">${escapeHtml(item.title)}</span>
+                        </span>
+                        ${item.meta ? `<span class="command-palette__item-meta">${escapeHtml(item.meta)}</span>` : ''}
+                    </button>
+                `;
+            });
+            listEl.innerHTML = html;
+
+            const activeBtn = listEl.querySelector('.command-palette__item.is-active');
+            if (activeBtn && typeof activeBtn.scrollIntoView === 'function') {
+                activeBtn.scrollIntoView({ block: 'nearest' });
             }
-            btn.textContent = '⏳ 预览中...';
+        }
 
-            try {
-                const response = await fetch('/api/oauth/exchange-token', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json'
-                    },
-                    body: JSON.stringify({
-                        redirected_url: redirectUrl
-                    })
+        function executeCommandPaletteItem(index) {
+            const item = commandPaletteItems[index];
+            if (!item) return;
+            closeCommandPalette();
+            if (typeof item.run === 'function') {
+                item.run();
+            }
+        }
+
+        function openCommandPalette() {
+            const modal = document.getElementById('commandPaletteModal');
+            const input = document.getElementById('commandPaletteInput');
+            if (!modal) return;
+            modal.classList.add('show');
+            modal.setAttribute('aria-hidden', 'false');
+            commandPaletteActiveIndex = 0;
+            if (input) {
+                input.value = '';
+                input.focus();
+            }
+            renderCommandPaletteList('');
+        }
+
+        function closeCommandPalette() {
+            const modal = document.getElementById('commandPaletteModal');
+            if (!modal) return;
+            modal.classList.remove('show');
+            modal.setAttribute('aria-hidden', 'true');
+        }
+
+        function isCommandPaletteOpen() {
+            return !!document.getElementById('commandPaletteModal')?.classList.contains('show');
+        }
+
+        // ==================== 全局键盘快捷键导航 ====================
+
+        function isTypingTarget(target) {
+            if (!target) return false;
+            const tag = String(target.tagName || '').toLowerCase();
+            return tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable;
+        }
+
+        function hasAnyBlockingModalOpen() {
+            return !!document.querySelector('.modal.show, .fullscreen-email-modal.show');
+        }
+
+        function navigateVisibleEmailByDelta(delta) {
+            const rows = Array.from(document.querySelectorAll('#emailList .email-item[data-email-id]'));
+            if (!rows.length) return;
+            let currentIdx = rows.findIndex(el => el.dataset.emailId === String(currentEmailId || ''));
+            if (currentIdx === -1) {
+                currentIdx = delta > 0 ? 0 : rows.length - 1;
+            } else {
+                currentIdx = Math.max(0, Math.min(rows.length - 1, currentIdx + delta));
+            }
+            const targetRow = rows[currentIdx];
+            if (!targetRow) return;
+            targetRow.click();
+            if (typeof targetRow.scrollIntoView === 'function') {
+                targetRow.scrollIntoView({ block: 'nearest' });
+            }
+        }
+
+        function initCommandPaletteAndShortcuts() {
+            const input = document.getElementById('commandPaletteInput');
+            const listEl = document.getElementById('commandPaletteList');
+
+            if (input && input.dataset.cmdBound !== 'true') {
+                input.dataset.cmdBound = 'true';
+                input.addEventListener('input', () => {
+                    commandPaletteActiveIndex = 0;
+                    renderCommandPaletteList(input.value);
                 });
+                input.addEventListener('keydown', (e) => {
+                    if (e.key === 'ArrowDown') {
+                        e.preventDefault();
+                        if (commandPaletteItems.length) {
+                            commandPaletteActiveIndex = (commandPaletteActiveIndex + 1) % commandPaletteItems.length;
+                            renderCommandPaletteList(input.value);
+                        }
+                    } else if (e.key === 'ArrowUp') {
+                        e.preventDefault();
+                        if (commandPaletteItems.length) {
+                            commandPaletteActiveIndex = (commandPaletteActiveIndex - 1 + commandPaletteItems.length) % commandPaletteItems.length;
+                            renderCommandPaletteList(input.value);
+                        }
+                    } else if (e.key === 'Enter') {
+                        e.preventDefault();
+                        executeCommandPaletteItem(commandPaletteActiveIndex);
+                    } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        closeCommandPalette();
+                    }
+                });
+            }
 
-                const data = await response.json();
+            if (listEl && listEl.dataset.cmdBound !== 'true') {
+                listEl.dataset.cmdBound = 'true';
+                listEl.addEventListener('click', (e) => {
+                    const btn = e.target.closest('.command-palette__item[data-cmd-index]');
+                    if (!btn) return;
+                    executeCommandPaletteItem(Number(btn.dataset.cmdIndex || 0));
+                });
+            }
 
-                if (data.success) {
-                    oauthPreviewAccount = {
-                        email,
-                        password,
-                        client_id: data.client_id,
-                        refresh_token: data.refresh_token,
-                        group_id: groupId,
-                        forward_enabled: forwardEnabled
-                    };
-                    renderRefreshTokenPreview();
-
-                    if (!silentSuccess) {
-                        showToast('✅ Refresh Token 获取成功！', 'success');
+            if (!window._globalShortcutsBound) {
+                window._globalShortcutsBound = true;
+                document.addEventListener('keydown', (e) => {
+                    // Ctrl+K / Cmd+K 随时唤起命令面板
+                    if ((e.ctrlKey || e.metaKey) && String(e.key || '').toLowerCase() === 'k') {
+                        e.preventDefault();
+                        if (isCommandPaletteOpen()) {
+                            closeCommandPalette();
+                        } else {
+                            openCommandPalette();
+                        }
+                        return;
                     }
 
-                    // 重置按钮状态（不隐藏，允许重复使用）
-                    btn.disabled = false;
-                    if (!keepSavingState && saveBtn) {
-                        saveBtn.disabled = false;
+                    if (isCommandPaletteOpen()) {
+                        if (e.key === 'Escape') {
+                            e.preventDefault();
+                            closeCommandPalette();
+                        }
+                        return;
                     }
-                    btn.textContent = '换取并预览';
-                    return true;
-                } else {
-                    handleApiError(data, '换取 Token 失败');
-                    btn.disabled = false;
-                    if (!keepSavingState && saveBtn) {
-                        saveBtn.disabled = false;
+
+                    if (isTypingTarget(e.target) || hasAnyBlockingModalOpen() || e.ctrlKey || e.metaKey || e.altKey) {
+                        return;
                     }
-                    btn.textContent = '换取并预览';
-                    return false;
-                }
-            } catch (error) {
-                showToast('换取 Token 失败: ' + error.message, 'error');
-                btn.disabled = false;
-                if (!keepSavingState && saveBtn) {
-                    saveBtn.disabled = false;
-                }
-                btn.textContent = '换取并预览';
-                return false;
-            }
-        }
 
-        async function reloadAuthorizationAffectedViews() {
-            if (typeof invalidateAccountCaches === 'function') {
-                invalidateAccountCaches();
-            } else if (currentGroupId) {
-                delete accountsCache[currentGroupId];
-            }
-            if (typeof loadGroups === 'function') {
-                await loadGroups();
-            }
-            if (typeof refreshVisibleAccountList === 'function') {
-                await refreshVisibleAccountList(true);
-            } else if (currentGroupId && typeof loadAccountsByGroup === 'function') {
-                await loadAccountsByGroup(currentGroupId, true);
-            }
-            if (typeof loadRefreshStatusList === 'function') {
-                await loadRefreshStatusList();
-            }
-        }
-
-        async function reauthorizeExistingAccount() {
-            const accountId = Number(oauthReauthorizeAccount?.id || 0);
-            const redirectUrl = document.getElementById('redirectUrlInput').value.trim();
-            if (!Number.isFinite(accountId) || accountId <= 0) {
-                showToast('账号信息无效，无法重新授权', 'error');
-                return false;
-            }
-            if (!redirectUrl) {
-                showToast('请先粘贴授权后的完整 URL', 'error');
-                return false;
-            }
-
-            const saveBtn = document.getElementById('saveTokenAccountBtn');
-            const exchangeBtn = document.getElementById('exchangeTokenBtn');
-            if (saveBtn) {
-                saveBtn.disabled = true;
-                saveBtn.textContent = '更新并刷新中...';
-            }
-            if (exchangeBtn) {
-                exchangeBtn.disabled = true;
-            }
-
-            try {
-                const response = await fetch(`/api/accounts/${accountId}/reauthorize`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ redirected_url: redirectUrl })
+                    const key = e.key;
+                    if (key === 'ArrowDown' || key === 'j' || key === 'J') {
+                        if (document.querySelectorAll('#emailList .email-item[data-email-id]').length) {
+                            e.preventDefault();
+                            navigateVisibleEmailByDelta(1);
+                        }
+                    } else if (key === 'ArrowUp' || key === 'k' || key === 'K') {
+                        if (document.querySelectorAll('#emailList .email-item[data-email-id]').length) {
+                            e.preventDefault();
+                            navigateVisibleEmailByDelta(-1);
+                        }
+                    } else if (key === 'r' || key === 'R') {
+                        if (currentAccount && typeof refreshEmails === 'function') {
+                            e.preventDefault();
+                            refreshEmails();
+                        }
+                    } else if (key === '/') {
+                        const filterInput = document.getElementById('emailListSearchInput');
+                        if (filterInput) {
+                            e.preventDefault();
+                            filterInput.focus();
+                            filterInput.select();
+                        }
+                    } else if (key === 'Delete') {
+                        if (currentEmailId && typeof confirmDeleteCurrentEmail === 'function') {
+                            e.preventDefault();
+                            confirmDeleteCurrentEmail();
+                        }
+                    }
                 });
-                const data = await response.json();
-                if (!data.success) {
-                    handleApiError(data, '重新授权失败');
-                    return false;
-                }
-
-                await reloadAuthorizationAffectedViews();
-                hideGetRefreshTokenModal();
-
-                const validation = data.validation || {};
-                if (validation.success) {
-                    showToast(data.message || '重新授权成功，Token 刷新验证通过', 'success');
-                } else {
-                    showToast(data.message || '重新授权已保存，但自动刷新验证失败', 'error', validation.error);
-                }
-                return true;
-            } catch (error) {
-                showToast('重新授权失败: ' + error.message, 'error');
-                return false;
-            } finally {
-                if (saveBtn) {
-                    saveBtn.disabled = false;
-                    saveBtn.textContent = isOAuthReauthorizeMode() ? '更新授权并刷新' : '直接保存（自动换取）';
-                }
-                if (exchangeBtn) {
-                    exchangeBtn.disabled = false;
-                }
             }
         }
 
-        async function saveTokenAccount() {
-            if (isOAuthReauthorizeMode()) {
-                return reauthorizeExistingAccount();
-            }
+        document.addEventListener('DOMContentLoaded', initCommandPaletteAndShortcuts);
 
-            if (!oauthPreviewAccount) {
-                const exchanged = await exchangeToken({ silentSuccess: true, keepSavingState: true });
-                if (!exchanged || !oauthPreviewAccount) {
-                    return;
-                }
-            }
-
-            if (!oauthPreviewAccount.email || !oauthPreviewAccount.password) {
-                showToast('保存账号前请先填写邮箱账号和密码', 'error');
-                return;
-            }
-
-            if (!oauthPreviewAccount.group_id) {
-                showToast('保存账号前请选择目标分组', 'error');
-                return;
-            }
-
-            const saveBtn = document.getElementById('saveTokenAccountBtn');
-            const exchangeBtn = document.getElementById('exchangeTokenBtn');
-            saveBtn.disabled = true;
-            exchangeBtn.disabled = true;
-            saveBtn.textContent = '保存中...';
-
-            try {
-                const accountString = [
-                    oauthPreviewAccount.email,
-                    oauthPreviewAccount.password,
-                    oauthPreviewAccount.client_id,
-                    oauthPreviewAccount.refresh_token
-                ].join('----');
-
-                const response = await fetch('/api/accounts', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        account_string: accountString,
-                        group_id: oauthPreviewAccount.group_id,
-                        provider: 'outlook',
-                        forward_enabled: !!oauthPreviewAccount.forward_enabled
-                    })
-                });
-
-                const data = await response.json();
-                if (data.success) {
-                    showToast(data.message || '账号已保存', 'success');
-                    currentGroupId = oauthPreviewAccount.group_id;
-                    await reloadAuthorizationAffectedViews();
-                    hideGetRefreshTokenModal();
-                } else {
-                    handleApiError(data, '保存账号失败');
-                }
-            } catch (error) {
-                showToast('保存账号失败', 'error');
-            } finally {
-                exchangeBtn.disabled = false;
-                saveBtn.disabled = false;
-                saveBtn.textContent = '直接保存（自动换取）';
-            }
-        }
+        window.extractVerificationCode = extractVerificationCode;
+        window.copyVerificationCode = copyVerificationCode;
+        window.openCommandPalette = openCommandPalette;
+        window.closeCommandPalette = closeCommandPalette;

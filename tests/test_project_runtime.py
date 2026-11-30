@@ -518,120 +518,6 @@ class ProjectRuntimeTests(unittest.TestCase):
         self.assertEqual(response.headers.get('Expires'), '0')
         self.assertIn('Cookie', response.headers.get('Vary', ''))
 
-    def test_version_status_reports_update_when_remote_repository_is_newer(self):
-        with patch.object(
-            email_management,
-            'fetch_remote_version_snapshot',
-            return_value={
-                'release_version': 'v2.0.24',
-                'release_url': 'https://example.com/releases/v2.0.24',
-                'release_title': 'v2.0.24',
-                'release_body': '- 新增版本提示弹框\n- 修复更新状态显示',
-                'repository_version': 'v2.0.24',
-                'errors': [],
-            },
-        ), patch.object(
-            email_management,
-            'fetch_changelog_release_notes',
-            return_value={
-                'source': 'changelog',
-                'title': 'v2.0.24',
-                'items': ['新增版本提示弹框'],
-                'entries': [
-                    {'title': 'v2.0.24', 'items': ['新增版本提示弹框'], 'url': 'https://example.com/changelog'},
-                    {'title': 'v2.0.23', 'items': ['优化版本检查'], 'url': 'https://example.com/changelog'},
-                    {'title': 'v2.0.22', 'items': ['修复更新入口'], 'url': 'https://example.com/changelog'},
-                ],
-                'url': 'https://example.com/changelog',
-            },
-        ), patch.object(email_management, 'APP_VERSION', '2.0.23'):
-            with self.app.app_context():
-                email_management.VERSION_CHECK_CACHE['payload'] = None
-                email_management.VERSION_CHECK_CACHE['expires_at'] = 0.0
-
-            response = self.client.get('/api/version-status?refresh=1')
-
-        self.assertEqual(response.status_code, 200)
-        payload = response.get_json()
-        self.assertTrue(payload['success'])
-        version_status = payload['version_status']
-        self.assertEqual(version_status['status'], 'update_available')
-        self.assertEqual(version_status['badge_label'], '可更新')
-        self.assertEqual(version_status['latest_version'], 'v2.0.24')
-        self.assertIn('v2.0.24', version_status['hint'])
-        self.assertEqual(version_status['release_notes']['source'], 'changelog')
-        self.assertEqual(version_status['release_notes']['title'], 'v2.0.24')
-        self.assertIn('新增版本提示弹框', version_status['release_notes']['items'])
-        self.assertEqual(len(version_status['release_notes']['entries']), 3)
-        self.assertEqual(version_status['release_notes']['entries'][1]['title'], 'v2.0.23')
-
-    def test_version_status_falls_back_to_changelog_release_notes(self):
-        class FakeResponse:
-            text = (
-                '## [2.0.24] - 2026-06-04\n\n- 新增远端更新说明\n- 优化版本弹框\n\n'
-                '## [2.0.23] - 2026-06-03\n\n- 修复版本检查\n\n'
-                '## [2.0.22] - 2026-06-02\n\n- 优化下载入口\n\n'
-                '## [2.0.21] - 2026-06-01\n\n- 不应展示这一条\n'
-            )
-
-            def raise_for_status(self):
-                return None
-
-        with patch.object(
-            email_management,
-            'fetch_remote_version_snapshot',
-            return_value={
-                'release_version': 'v2.0.24',
-                'release_url': 'https://example.com/releases/v2.0.24',
-                'release_title': 'v2.0.24',
-                'release_body': '',
-                'repository_version': 'v2.0.24',
-                'errors': [],
-            },
-        ), patch.object(email_management.requests, 'get', return_value=FakeResponse()), patch.object(
-            email_management,
-            'APP_VERSION',
-            '2.0.23',
-        ):
-            with self.app.app_context():
-                email_management.VERSION_CHECK_CACHE['payload'] = None
-                email_management.VERSION_CHECK_CACHE['expires_at'] = 0.0
-
-            response = self.client.get('/api/version-status?refresh=1')
-
-        self.assertEqual(response.status_code, 200)
-        payload = response.get_json()
-        release_notes = payload['version_status']['release_notes']
-        self.assertEqual(release_notes['source'], 'changelog')
-        self.assertEqual(release_notes['title'], 'v2.0.24')
-        self.assertEqual(release_notes['items'], ['新增远端更新说明', '优化版本弹框'])
-        self.assertEqual([entry['title'] for entry in release_notes['entries']], ['v2.0.24', 'v2.0.23', 'v2.0.22'])
-
-    def test_version_status_reports_up_to_date_when_release_matches(self):
-        with patch.object(
-            email_management,
-            'fetch_remote_version_snapshot',
-            return_value={
-                'release_version': 'v2.0.24',
-                'release_url': 'https://example.com/releases/v2.0.24',
-                'repository_version': 'v2.0.24',
-                'errors': [],
-            },
-        ), patch.object(email_management, 'APP_VERSION', '2.0.24'):
-            with self.app.app_context():
-                email_management.VERSION_CHECK_CACHE['payload'] = None
-                email_management.VERSION_CHECK_CACHE['expires_at'] = 0.0
-
-            response = self.client.get('/api/version-status?refresh=1')
-
-        self.assertEqual(response.status_code, 200)
-        payload = response.get_json()
-        self.assertTrue(payload['success'])
-        version_status = payload['version_status']
-        self.assertEqual(version_status['status'], 'up_to_date')
-        self.assertEqual(version_status['badge_label'], '稳定版')
-        self.assertEqual(version_status['hint'], '与仓库发布版本同步')
-
     def test_start_project_all_scope_creates_project_and_accounts(self):
         self._insert_account('alpha@example.com')
         self._insert_account('beta@example.com')
@@ -1499,34 +1385,6 @@ class ProjectRuntimeTests(unittest.TestCase):
         self.assertTrue(refreshed_payload['success'])
         self.assertEqual(refreshed_payload['settings']['show_account_sort_order'], 'false')
 
-    def test_webdav_backup_settings_require_login_password_when_changed(self):
-        with self.app.app_context():
-            email_management.set_setting('login_password', email_management.hash_password('current-password'))
-            email_management.set_setting('webdav_backup_enabled', 'false')
-            email_management.set_setting('webdav_backup_url', '')
-            email_management.set_setting('webdav_backup_username', '')
-            email_management.set_setting_encrypted('webdav_backup_password', '')
-            email_management.set_setting('webdav_backup_cron', '0 3 * * *')
-
-        response = self.client.put(
-            '/api/settings',
-            json={
-                'webdav_backup_enabled': True,
-                'webdav_backup_url': 'https://dav.example.com/backups',
-                'webdav_backup_username': 'dav-user',
-                'webdav_backup_password': 'dav-pass',
-                'webdav_backup_cron': '0 4 * * *',
-            }
-        )
-        self.assertEqual(response.status_code, 200)
-        payload = response.get_json()
-        self.assertFalse(payload['success'])
-        self.assertIn('登录密码', payload['error'])
-
-        with self.app.app_context():
-            self.assertEqual(email_management.get_setting('webdav_backup_enabled'), 'false')
-            self.assertEqual(email_management.get_setting('webdav_backup_url'), '')
-
     def test_change_login_password_requires_current_password(self):
         with self.app.app_context():
             email_management.set_setting('login_password', email_management.hash_password('current-password'))
@@ -1627,74 +1485,6 @@ class ProjectRuntimeTests(unittest.TestCase):
                     email_management.hash_password('current-password'),
                 )
 
-    def test_webdav_backup_settings_save_with_login_password(self):
-        with self.app.app_context():
-            email_management.set_setting('login_password', email_management.hash_password('current-password'))
-            email_management.set_setting('webdav_backup_enabled', 'false')
-            email_management.set_setting('webdav_backup_url', '')
-            email_management.set_setting('webdav_backup_username', '')
-            email_management.set_setting_encrypted('webdav_backup_password', '')
-            email_management.set_setting('webdav_backup_cron', '0 3 * * *')
-
-        response = self.client.put(
-            '/api/settings',
-            json={
-                'webdav_backup_enabled': True,
-                'webdav_backup_url': 'https://dav.example.com/backups',
-                'webdav_backup_username': 'dav-user',
-                'webdav_backup_password': 'dav-pass',
-                'webdav_backup_cron': '0 4 * * *',
-                'webdav_backup_verify_password': 'current-password',
-            }
-        )
-        self.assertEqual(response.status_code, 200)
-        payload = response.get_json()
-        self.assertTrue(payload['success'], msg=payload.get('error'))
-
-        settings_response = self.client.get('/api/settings')
-        self.assertEqual(settings_response.status_code, 200)
-        settings_payload = settings_response.get_json()
-        self.assertTrue(settings_payload['success'])
-        settings = settings_payload['settings']
-        self.assertEqual(settings['webdav_backup_enabled'], 'true')
-        self.assertEqual(settings['webdav_backup_url'], 'https://dav.example.com/backups')
-        self.assertEqual(settings['webdav_backup_username'], 'dav-user')
-        self.assertEqual(settings['webdav_backup_password'], 'dav-pass')
-        self.assertEqual(settings['webdav_backup_cron'], '0 4 * * *')
-        self.assertTrue(settings['webdav_backup_next_run'])
-
-        with self.app.app_context():
-            self.assertNotEqual(email_management.get_setting('webdav_backup_password'), 'dav-pass')
-
-    def test_webdav_backup_cron_requires_five_fields_when_saving(self):
-        with self.app.app_context():
-            email_management.set_setting('login_password', email_management.hash_password('current-password'))
-            email_management.set_setting('webdav_backup_enabled', 'false')
-            email_management.set_setting('webdav_backup_url', '')
-            email_management.set_setting('webdav_backup_username', '')
-            email_management.set_setting_encrypted('webdav_backup_password', '')
-            email_management.set_setting('webdav_backup_cron', '0 3 * * *')
-
-        response = self.client.put(
-            '/api/settings',
-            json={
-                'webdav_backup_enabled': True,
-                'webdav_backup_url': 'https://dav.example.com/backups',
-                'webdav_backup_username': 'dav-user',
-                'webdav_backup_password': 'dav-pass',
-                'webdav_backup_cron': '0 0 4 * * *',
-                'webdav_backup_verify_password': 'current-password',
-            }
-        )
-
-        self.assertEqual(response.status_code, 200)
-        payload = response.get_json()
-        self.assertFalse(payload['success'])
-        self.assertIn('仅支持 5 段 Cron', payload['error'])
-
-        with self.app.app_context():
-            self.assertEqual(email_management.get_setting('webdav_backup_cron'), '0 3 * * *')
-
     def test_all_groups_backup_uses_selected_group_export_shape(self):
         extra_group_id = self._create_group('备份分组')
         self._insert_account('default-export@example.com', group_id=1)
@@ -1757,288 +1547,6 @@ class ProjectRuntimeTests(unittest.TestCase):
             ]
         )
         self.assertNotIn('third-selected-export@example.com', response.get_data(as_text=True))
-
-    def test_export_selected_upload_accounts(self):
-        with self.app.app_context():
-            db = email_management.get_db()
-            db.execute('DELETE FROM outlook_upload_accounts')
-            cursor1 = db.execute(
-                "INSERT INTO outlook_upload_accounts (email, password) VALUES (?, ?)",
-                ('upload-a@example.com', email_management.encrypt_data('pass-aaa'))
-            )
-            upload_id_a = cursor1.lastrowid
-            cursor2 = db.execute(
-                "INSERT INTO outlook_upload_accounts (email, password) VALUES (?, ?)",
-                ('upload-b@example.com', email_management.encrypt_data('pass-bbb'))
-            )
-            upload_id_b = cursor2.lastrowid
-            db.execute(
-                "INSERT INTO outlook_upload_accounts (email, password) VALUES (?, ?)",
-                ('upload-c@example.com', email_management.encrypt_data('pass-ccc'))
-            )
-            email_management.set_setting('login_password', email_management.hash_password('export-pass2'))
-            db.commit()
-
-        verify_response = self.client.post('/api/export/verify', json={'password': 'export-pass2'})
-        self.assertEqual(verify_response.status_code, 200)
-        verify_payload = verify_response.get_json()
-        self.assertTrue(verify_payload['success'])
-
-        response = self.client.post('/api/outlook-upload-accounts/export-selected', json={
-            'account_ids': [upload_id_a, upload_id_b, 999999],
-            'verify_token': verify_payload['verify_token'],
-        })
-
-        self.assertEqual(response.status_code, 200)
-        self.assertIn('text/plain', response.content_type)
-        self.assertIn('upload_accounts_', response.headers.get('Content-Disposition', ''))
-        lines = response.get_data(as_text=True).splitlines()
-        self.assertIn('upload-a@example.com----pass-aaa--------', lines)
-        self.assertIn('upload-b@example.com----pass-bbb--------', lines)
-        self.assertNotIn('upload-c@example.com----pass-ccc', '\n'.join(lines))
-
-    def test_export_selected_upload_accounts_decrypts_refresh_token(self):
-        # Regression: the export must emit the plaintext refresh_token, never the
-        # stored 'enc:' ciphertext, or external consumers (e.g. the registration
-        # tool) send garbage to Microsoft and get AADSTS9002313 / invalid_grant.
-        with self.app.app_context():
-            db = email_management.get_db()
-            db.execute('DELETE FROM outlook_upload_accounts')
-            db.execute(
-                '''
-                INSERT INTO accounts (
-                    email, password, client_id, refresh_token,
-                    group_id, remark, status, account_type, provider,
-                    imap_host, imap_port, imap_password, forward_enabled
-                )
-                VALUES (?, '', ?, ?, 1, '', 'active', 'outlook', 'outlook', '', 993, '', 0)
-                ''',
-                (
-                    'upload-enc@example.com',
-                    'client-guid',
-                    email_management.encrypt_data('plain-refresh-token'),
-                ),
-            )
-            cursor = db.execute(
-                "INSERT INTO outlook_upload_accounts (email, password) VALUES (?, ?)",
-                ('upload-enc@example.com', email_management.encrypt_data('pass-enc')),
-            )
-            upload_id = cursor.lastrowid
-            email_management.set_setting('login_password', email_management.hash_password('export-pass4'))
-            db.commit()
-
-        verify_response = self.client.post('/api/export/verify', json={'password': 'export-pass4'})
-        verify_payload = verify_response.get_json()
-
-        response = self.client.post('/api/outlook-upload-accounts/export-selected', json={
-            'account_ids': [upload_id],
-            'verify_token': verify_payload['verify_token'],
-        })
-
-        self.assertEqual(response.status_code, 200)
-        content = response.get_data(as_text=True)
-        self.assertIn(
-            'upload-enc@example.com----pass-enc----client-guid----plain-refresh-token',
-            content,
-        )
-        self.assertNotIn('enc:', content)
-
-    def test_export_selected_upload_accounts_empty_ids_returns_400(self):
-        with self.app.app_context():
-            email_management.set_setting('login_password', email_management.hash_password('export-pass3'))
-
-        verify_response = self.client.post('/api/export/verify', json={'password': 'export-pass3'})
-        verify_payload = verify_response.get_json()
-
-        response = self.client.post('/api/outlook-upload-accounts/export-selected', json={
-            'account_ids': [],
-            'verify_token': verify_payload['verify_token'],
-        })
-        self.assertEqual(response.status_code, 400)
-        self.assertFalse(response.get_json()['success'])
-
-    def test_run_webdav_backup_uploads_all_group_export_file(self):
-        self._insert_account('backup-upload@example.com', group_id=1)
-        with self.app.app_context():
-            email_management.set_setting('webdav_backup_enabled', 'true')
-            email_management.set_setting('webdav_backup_url', 'https://dav.example.com/backups/')
-            email_management.set_setting('webdav_backup_username', 'dav-user')
-            email_management.set_setting_encrypted('webdav_backup_password', 'dav-pass')
-
-            class ResponseStub:
-                status_code = 201
-
-            with patch.object(email_management.requests, 'put', return_value=ResponseStub()) as put_mock:
-                result = email_management.run_webdav_backup()
-
-        self.assertTrue(result['success'], msg=result.get('error'))
-        put_mock.assert_called_once()
-        call_args = put_mock.call_args
-        self.assertTrue(call_args.args[0].startswith('https://dav.example.com/backups/all_groups_backup_'))
-        self.assertEqual(call_args.kwargs['auth'], ('dav-user', 'dav-pass'))
-        self.assertIn('backup-upload@example.com', call_args.kwargs['data'].decode('utf-8'))
-        self.assertIn('默认分组', call_args.kwargs['data'].decode('utf-8'))
-
-    def test_webdav_backup_test_uploads_without_login_password(self):
-        class PutResponseStub:
-            status_code = 201
-
-        class DeleteResponseStub:
-            status_code = 204
-
-        with patch.object(email_management.requests, 'put') as put_mock:
-            put_mock.return_value = PutResponseStub()
-            with patch.object(email_management.requests, 'delete', return_value=DeleteResponseStub()) as delete_mock:
-                response = self.client.post(
-                    '/api/settings/test-webdav-backup',
-                    json={
-                        'config': {
-                            'url': 'https://dav.example.com/backups',
-                            'username': 'dav-user',
-                            'password': 'dav-pass',
-                        }
-                    }
-                )
-
-        self.assertEqual(response.status_code, 200)
-        payload = response.get_json()
-        self.assertTrue(payload['success'], msg=payload.get('error'))
-        put_mock.assert_called_once()
-        delete_mock.assert_called_once()
-        self.assertEqual(put_mock.call_args.kwargs['auth'], ('dav-user', 'dav-pass'))
-
-    def test_webdav_backup_test_uploads_and_cleans_test_file(self):
-        with self.app.app_context():
-            email_management.set_setting('login_password', email_management.hash_password('current-password'))
-
-        class PutResponseStub:
-            status_code = 201
-
-        class DeleteResponseStub:
-            status_code = 204
-
-        with patch.object(email_management.requests, 'put', return_value=PutResponseStub()) as put_mock, \
-                patch.object(email_management.requests, 'delete', return_value=DeleteResponseStub()) as delete_mock:
-            response = self.client.post(
-                '/api/settings/test-webdav-backup',
-                json={
-                    'login_password': 'current-password',
-                    'config': {
-                        'url': 'https://dav.example.com/backups',
-                        'username': 'dav-user',
-                        'password': 'dav-pass',
-                    }
-                }
-            )
-
-        self.assertEqual(response.status_code, 200)
-        payload = response.get_json()
-        self.assertTrue(payload['success'], msg=payload.get('error'))
-        self.assertIn('目录可写', payload['message'])
-        put_mock.assert_called_once()
-        delete_mock.assert_called_once()
-        self.assertTrue(put_mock.call_args.args[0].startswith('https://dav.example.com/backups/Email-Management_webdav_test_'))
-        self.assertEqual(put_mock.call_args.kwargs['auth'], ('dav-user', 'dav-pass'))
-        self.assertEqual(delete_mock.call_args.kwargs['auth'], ('dav-user', 'dav-pass'))
-
-    def test_webdav_backup_test_404_explains_missing_directory(self):
-        class PutResponseStub:
-            status_code = 404
-
-        with patch.object(email_management.requests, 'put', return_value=PutResponseStub()):
-            response = self.client.post(
-                '/api/settings/test-webdav-backup',
-                json={
-                    'config': {
-                        'url': 'https://dav.jianguoyun.com/dav',
-                        'username': 'dav-user',
-                        'password': 'dav-pass',
-                    }
-                }
-            )
-
-        self.assertEqual(response.status_code, 200)
-        payload = response.get_json()
-        self.assertFalse(payload['success'])
-        self.assertEqual(payload['status_code'], 404)
-        self.assertIn('目标目录不存在', payload['error'])
-        self.assertIn('https://dav.jianguoyun.com/dav/mailBackup', payload['error'])
-
-    def test_webdav_backup_test_409_explains_path_conflict(self):
-        class PutResponseStub:
-            status_code = 409
-
-        with patch.object(email_management.requests, 'put', return_value=PutResponseStub()):
-            response = self.client.post(
-                '/api/settings/test-webdav-backup',
-                json={
-                    'config': {
-                        'url': 'https://dav.jianguoyun.com/dav/mailBackup',
-                        'username': 'dav-user',
-                        'password': 'dav-pass',
-                    }
-                }
-            )
-
-        self.assertEqual(response.status_code, 200)
-        payload = response.get_json()
-        self.assertFalse(payload['success'])
-        self.assertEqual(payload['status_code'], 409)
-        self.assertIn('目标路径冲突', payload['error'])
-        self.assertIn('先创建 mailBackup 文件夹', payload['error'])
-
-    def test_manual_webdav_upload_requires_login_password(self):
-        self._insert_account('manual-upload@example.com', group_id=1)
-        with self.app.app_context():
-            email_management.set_setting('login_password', email_management.hash_password('current-password'))
-
-        with patch.object(email_management.requests, 'put') as put_mock:
-            response = self.client.post(
-                '/api/settings/upload-webdav-backup',
-                json={
-                    'config': {
-                        'url': 'https://dav.example.com/backups',
-                        'username': 'dav-user',
-                        'password': 'dav-pass',
-                    }
-                }
-            )
-
-        self.assertEqual(response.status_code, 200)
-        payload = response.get_json()
-        self.assertFalse(payload['success'])
-        self.assertIn('登录密码', payload['error'])
-        put_mock.assert_not_called()
-
-    def test_manual_webdav_upload_uses_current_form_config(self):
-        self._insert_account('manual-upload@example.com', group_id=1)
-        with self.app.app_context():
-            email_management.set_setting('login_password', email_management.hash_password('current-password'))
-
-        class PutResponseStub:
-            status_code = 201
-
-        with patch.object(email_management.requests, 'put', return_value=PutResponseStub()) as put_mock:
-            response = self.client.post(
-                '/api/settings/upload-webdav-backup',
-                json={
-                    'login_password': 'current-password',
-                    'config': {
-                        'url': 'https://dav.example.com/manual',
-                        'username': 'manual-user',
-                        'password': 'manual-pass',
-                    }
-                }
-            )
-
-        self.assertEqual(response.status_code, 200)
-        payload = response.get_json()
-        self.assertTrue(payload['success'], msg=payload.get('error'))
-        self.assertTrue(payload['filename'].startswith('all_groups_backup_'))
-        put_mock.assert_called_once()
-        self.assertTrue(put_mock.call_args.args[0].startswith('https://dav.example.com/manual/all_groups_backup_'))
-        self.assertEqual(put_mock.call_args.kwargs['auth'], ('manual-user', 'manual-pass'))
-        self.assertIn('manual-upload@example.com', put_mock.call_args.kwargs['data'].decode('utf-8'))
 
     def test_download_all_oauth_imap_attachments_uses_requested_id_mode(self):
         account_id = self._insert_account('user@example.com')
@@ -2649,59 +2157,6 @@ class FrontendTimezoneBootstrapTests(unittest.TestCase):
         self.assertIn('const timeZone = getAppTimeZone();', oauth_js)
         self.assertIn('timeZone: getAppTimeZone()', refresh_js)
 
-    def test_webdav_backup_settings_ui_is_present(self):
-        settings_html = pathlib.Path(ROOT_DIR, 'templates', 'partials', 'index', 'dialogs-management.html').read_text(encoding='utf-8')
-        settings_js = pathlib.Path(ROOT_DIR, 'static', 'js', 'index', '07-settings.js').read_text(encoding='utf-8')
-        settings_css = pathlib.Path(ROOT_DIR, 'static', 'css', 'index', '06-modals-toast.css').read_text(encoding='utf-8')
-
-        self.assertIn('id="settingsWebdavBackupSection"', settings_html)
-        self.assertIn('id="webdavBackupEnabled"', settings_html)
-        self.assertIn('id="webdavBackupCron"', settings_html)
-        self.assertIn('id="webdavBackupVerifyPassword"', settings_html)
-        self.assertIn('id="testWebdavBackupBtn"', settings_html)
-        self.assertIn('id="uploadWebdavBackupBtn"', settings_html)
-        self.assertIn('id="webdavBackupTestResult"', settings_html)
-        self.assertIn('请先在 WebDAV 服务中创建目录', settings_html)
-        self.assertIn('https://dav.jianguoyun.com/dav/mailBackup', settings_html)
-        self.assertLess(settings_html.index('id="webdavBackupPassword"'), settings_html.index('id="testWebdavBackupBtn"'))
-        self.assertLess(settings_html.index('id="testWebdavBackupBtn"'), settings_html.index('id="webdavBackupCron"'))
-        self.assertIn('selectWebdavBackupCronExample', settings_html)
-        self.assertIn('async function validateWebdavBackupCronExpression()', settings_js)
-        self.assertIn('async function testWebdavBackup()', settings_js)
-        self.assertIn('async function uploadWebdavBackupNow()', settings_js)
-        self.assertIn("fetch('/api/settings/test-webdav-backup'", settings_js)
-        self.assertIn("fetch('/api/settings/upload-webdav-backup'", settings_js)
-        self.assertIn('expected_fields: 5', settings_js)
-        self.assertIn('settings.webdav_backup_verify_password = webdavBackupVerifyPassword;', settings_js)
-        self.assertIn('.settings-sidebar-list', settings_css)
-        self.assertIn('overflow-y: auto;', settings_css)
-        self.assertIn('scrollbar-width: thin;', settings_css)
-
-    def test_forwarding_latency_settings_ui_is_present(self):
-        settings_html = pathlib.Path(ROOT_DIR, 'templates', 'partials', 'index', 'dialogs-management.html').read_text(encoding='utf-8')
-        settings_js = pathlib.Path(ROOT_DIR, 'static', 'js', 'index', '07-settings.js').read_text(encoding='utf-8')
-        extension_js = pathlib.Path(ROOT_DIR, 'browser-extension', 'sidepanel.js').read_text(encoding='utf-8')
-
-        self.assertIn('id="forwardCheckIntervalSeconds"', settings_html)
-        self.assertIn('id="forwardingEnabled"', settings_html)
-        self.assertIn('id="forwardExecutionMode"', settings_html)
-        self.assertIn('id="forwardParallelWorkers"', settings_html)
-        self.assertIn('syncForwardExecutionModeUI()', settings_html)
-        self.assertIn('data.settings.forward_check_interval_seconds', settings_js)
-        self.assertIn('data.settings.forwarding_enabled', settings_js)
-        self.assertIn('settings.forwarding_enabled = forwardingEnabled;', settings_js)
-        self.assertIn('id="settingForwardingEnabled"', extension_js)
-        self.assertIn('forwarding_enabled: checked(\'settingForwardingEnabled\')', extension_js)
-        self.assertIn('settings.forward_check_interval_seconds = forwardSeconds;', settings_js)
-        self.assertIn('settings.forward_execution_mode = forwardExecutionMode;', settings_js)
-        self.assertIn('settings.forward_parallel_workers = forwardParallelWorkers;', settings_js)
-        self.assertIn("delayEl.value = '0';", settings_js)
-        self.assertIn("forwardExecutionMode === 'parallel'", settings_js)
-        self.assertIn('id="settingForwardCheckIntervalSeconds"', extension_js)
-        self.assertIn('id="settingForwardExecutionMode"', extension_js)
-        self.assertIn('forward_check_interval_seconds: forwardCheckIntervalSeconds', extension_js)
-        self.assertIn('forward_account_delay_seconds: forwardAccountDelaySeconds', extension_js)
-
     def test_retention_status_poll_uses_backoff_constants(self):
         settings_js = pathlib.Path(ROOT_DIR, 'static', 'js', 'index', '07-settings.js').read_text(encoding='utf-8')
 
@@ -2748,13 +2203,12 @@ class FrontendTimezoneBootstrapTests(unittest.TestCase):
         self.assertIn('id="cloudflareGenerateTagOptions"', temp_js)
         self.assertIn('async function ensureCloudflareGenerateTagsLoaded()', temp_js)
         self.assertIn("typeof allTags === 'undefined' || !Array.isArray(allTags)", temp_js)
-        self.assertIn('body.count = parseInt(document.getElementById(\'cloudflareGenerateCount\')?.value || \'1\', 10);', temp_js)
+        self.assertIn("count: parseInt(document.getElementById('cloudflareGenerateCount')?.value || '1', 10),", temp_js)
         self.assertIn('const usernameLines = getCloudflareUsernameLines();', temp_js)
         self.assertIn('body.usernames = usernameLines;', temp_js)
         self.assertIn('usernameLines.length > 0 && usernameLines.length !== body.count', temp_js)
-        self.assertIn('body.tag_ids = getCloudflareGenerateSelectedTagIds();', temp_js)
-        self.assertIn("const useCloudflareBatch = provider === 'cloudflare';", temp_js)
-        self.assertIn("fetch(useCloudflareBatch ? '/api/temp-emails/generate-batch' : '/api/temp-emails/generate'", temp_js)
+        self.assertIn('tag_ids: getCloudflareGenerateSelectedTagIds()', temp_js)
+        self.assertIn("fetch('/api/temp-emails/generate-batch'", temp_js)
         self.assertIn('formatCloudflareBatchFailureSummary(data.failures)', temp_js)
         self.assertNotIn("body.username = document.getElementById('cloudflareUsername')", temp_js)
         self.assertNotIn('data.ai_fallback_used', temp_js)
@@ -2764,8 +2218,7 @@ class FrontendTimezoneBootstrapTests(unittest.TestCase):
         groups_js = pathlib.Path(ROOT_DIR, 'static', 'js', 'index', '02-groups.js').read_text(encoding='utf-8')
         settings_js = pathlib.Path(ROOT_DIR, 'static', 'js', 'index', '07-settings.js').read_text(encoding='utf-8')
 
-        self.assertIn('临时邮箱类型', dialog_html)
-        self.assertIn('id="importChannelSelect"', dialog_html)
+        self.assertNotIn('id="importChannelSelect"', dialog_html)
         self.assertIn('id="importCloudflareChannelSelect"', dialog_html)
         self.assertIn('id="importCloudflareImportMode"', dialog_html)
         self.assertIn('自动拉取邮箱导入', dialog_html)
@@ -2952,36 +2405,28 @@ class FrontendTimezoneBootstrapTests(unittest.TestCase):
         self.assertIn("setShowGroupId(String(data?.settings?.show_group_id) !== 'false');", core_js)
         self.assertIn('if (!shouldShowGroupId()) {', core_js)
 
-    def test_settings_ui_reorganizes_general_and_gptmail_sections(self):
+    def test_settings_ui_removes_gptmail_and_duckmail_sections(self):
         settings_html = pathlib.Path(ROOT_DIR, 'templates', 'partials', 'index', 'dialogs-management.html').read_text(encoding='utf-8')
 
         general_section = settings_html.split('id="settingsGeneralSection"', 1)[1].split('</section>', 1)[0]
-        gptmail_section = settings_html.split('id="settingsAccessSection"', 1)[1].split('</section>', 1)[0]
 
-        self.assertIn('GPTMail 临时邮箱设置', settings_html)
         self.assertIn('id="settingsCurrentPassword"', general_section)
         self.assertIn('id="settingsPassword"', general_section)
         self.assertIn('id="settingsExternalApiKey"', general_section)
         self.assertIn('id="settingsShowGroupId"', general_section)
-        self.assertNotIn('id="settingsApiKey"', general_section)
-
-        self.assertIn('id="settingsApiKey"', gptmail_section)
-        self.assertNotIn('id="settingsPassword"', gptmail_section)
-        self.assertNotIn('id="settingsCurrentPassword"', gptmail_section)
-        self.assertNotIn('id="settingsExternalApiKey"', gptmail_section)
+        self.assertNotIn('id="settingsAccessSection"', settings_html)
+        self.assertNotIn('id="settingsDuckMailSection"', settings_html)
+        self.assertNotIn('id="settingsApiKey"', settings_html)
+        self.assertNotIn('id="settingsDuckmailBaseUrl"', settings_html)
+        self.assertNotIn('id="settingsDuckmailApiKey"', settings_html)
 
     def test_temp_mail_settings_sections_are_placed_last(self):
         settings_html = pathlib.Path(ROOT_DIR, 'templates', 'partials', 'index', 'dialogs-management.html').read_text(encoding='utf-8')
 
         self.assertLess(settings_html.index('data-target="settingsGeneralSection"'), settings_html.index('data-target="settingsRefreshSection"'))
-        self.assertLess(settings_html.index('data-target="settingsRefreshSection"'), settings_html.index('data-target="forwardingSettingsSection"'))
-        self.assertLess(settings_html.index('data-target="forwardingSettingsSection"'), settings_html.index('data-target="settingsCloudflareSection"'))
-        self.assertLess(settings_html.index('data-target="settingsCloudflareSection"'), settings_html.index('data-target="settingsAccessSection"'))
-        self.assertLess(settings_html.index('data-target="settingsAccessSection"'), settings_html.index('data-target="settingsDuckMailSection"'))
-
-        self.assertLess(settings_html.index('id="forwardingSettingsSection"'), settings_html.index('id="settingsCloudflareSection"'))
-        self.assertLess(settings_html.index('id="settingsCloudflareSection"'), settings_html.index('id="settingsAccessSection"'))
-        self.assertLess(settings_html.index('id="settingsAccessSection"'), settings_html.index('id="settingsDuckMailSection"'))
+        self.assertLess(settings_html.index('data-target="settingsRefreshSection"'), settings_html.index('data-target="settingsNormalMailRetentionSection"'))
+        self.assertLess(settings_html.index('data-target="settingsNormalMailRetentionSection"'), settings_html.index('data-target="settingsCloudflareSection"'))
+        self.assertLess(settings_html.index('id="settingsNormalMailRetentionSection"'), settings_html.index('id="settingsCloudflareSection"'))
 
     def test_cloudflare_channel_form_actions_distinguish_create_and_reset(self):
         settings_html = pathlib.Path(ROOT_DIR, 'templates', 'partials', 'index', 'dialogs-management.html').read_text(encoding='utf-8')
@@ -3007,54 +2452,6 @@ class FrontendTimezoneBootstrapTests(unittest.TestCase):
         self.assertIn('grid-column: 2;', settings_css)
         self.assertIn('grid-row: 1;', settings_css)
 
-    def test_version_popover_mentions_docker_only_online_update_setup(self):
-        layout_html = pathlib.Path(ROOT_DIR, 'templates', 'partials', 'index', 'layout.html').read_text(encoding='utf-8')
-
-        self.assertIn('仅 Docker 版本支持在线更新', layout_html)
-        self.assertIn('README 中的「启用界面 Docker 在线更新」', layout_html)
-        self.assertIn('{{ repository_url }}#readme', layout_html)
-
-    def test_version_chip_shows_upgrade_badge_markup_and_logic(self):
-        layout_html = pathlib.Path(ROOT_DIR, 'templates', 'partials', 'index', 'layout.html').read_text(encoding='utf-8')
-        settings_html = pathlib.Path(ROOT_DIR, 'templates', 'partials', 'index', 'dialogs-management.html').read_text(encoding='utf-8')
-        core_js = pathlib.Path(ROOT_DIR, 'static', 'js', 'index', '01-core.js').read_text(encoding='utf-8')
-        navbar_css = pathlib.Path(ROOT_DIR, 'static', 'css', 'index', '02-navbar.css').read_text(encoding='utf-8')
-
-        self.assertIn('id="appVersionUpgradeBadge"', layout_html)
-        self.assertIn('aria-hidden="true"', layout_html)
-        self.assertIn('stroke="currentColor"', layout_html)
-        self.assertNotIn('id="appVersionUpgradeBadge" hidden>升级</span>', layout_html)
-        self.assertIn("const upgradeBadgeEl = document.getElementById('appVersionUpgradeBadge');", core_js)
-        self.assertIn("const shouldShowUpgradeBadge = state === 'update_available';", core_js)
-        self.assertIn('upgradeBadgeEl.hidden = !shouldShowUpgradeBadge;', core_js)
-        self.assertIn('loadVersionStatus();', core_js)
-        self.assertIn('showUpdateNoticeIfNeeded(payload.version_status);', core_js)
-        self.assertNotIn('window.setTimeout(showReleaseNoticeIfNeeded, 900);', core_js)
-        self.assertIn('id="releaseNoticeDockerUpdateBtn"', settings_html)
-        self.assertIn('Docker 在线更新', settings_html)
-        self.assertIn('前往下载', settings_html)
-        self.assertIn('仅 Docker 版本支持在线更新', settings_html)
-        self.assertIn('README 中的「启用界面 Docker 在线更新」', settings_html)
-        self.assertIn("document.getElementById('releaseNoticeDockerUpdateBtn')", core_js)
-        self.assertIn('releaseNotes.entries', core_js)
-        self.assertIn('releaseNotes.entries.slice(0, 3)', core_js)
-        self.assertIn('updateButton.hidden = !(enabled && updateAvailable);', core_js)
-        self.assertIn('updateButton.disabled = !available || running;', core_js)
-        self.assertIn("const dockerHint = document.getElementById('releaseNoticeDockerHint');", core_js)
-        self.assertIn('dockerHint.hidden = !updateAvailable || available;', core_js)
-        self.assertIn('.app-version-chip__upgrade-badge {', navbar_css)
-        self.assertIn('background: linear-gradient(180deg, #fef3c7 0%, #fde68a 100%);', navbar_css)
-        self.assertIn('color: #92400e;', navbar_css)
-        self.assertIn('.app-version-chip__upgrade-badge svg {', navbar_css)
-
-    def test_version_chip_uses_up_arrow_icon_and_respects_hidden_attribute(self):
-        layout_html = pathlib.Path(ROOT_DIR, 'templates', 'partials', 'index', 'layout.html').read_text(encoding='utf-8')
-        navbar_css = pathlib.Path(ROOT_DIR, 'static', 'css', 'index', '02-navbar.css').read_text(encoding='utf-8')
-
-        self.assertIn('<path d="M8 12.5V3.5"></path>', layout_html)
-        self.assertIn('<path d="M4.5 7L8 3.5 11.5 7"></path>', layout_html)
-        self.assertIn('.app-version-chip__upgrade-badge[hidden] {', navbar_css)
-
     def test_refresh_management_ui_uses_account_workbench_layout(self):
         layout_html = pathlib.Path(ROOT_DIR, 'templates', 'partials', 'index', 'layout.html').read_text(encoding='utf-8')
         settings_html = pathlib.Path(ROOT_DIR, 'templates', 'partials', 'index', 'dialogs-management.html').read_text(encoding='utf-8')
@@ -3074,8 +2471,6 @@ class FrontendTimezoneBootstrapTests(unittest.TestCase):
         self.assertIn('id="refreshSelectedBtn"', settings_html)
         self.assertIn('id="refreshCopySelectedBtn"', settings_html)
         self.assertIn('id="refreshExportSelectedBtn"', settings_html)
-        self.assertIn('id="refreshEnableForwardingBtn"', settings_html)
-        self.assertIn('id="refreshDisableForwardingBtn"', settings_html)
         self.assertIn('id="refreshProxyBtn"', settings_html)
         self.assertIn('id="refreshAddTagBtn"', settings_html)
         self.assertIn('id="refreshRemoveTagBtn"', settings_html)
@@ -3106,8 +2501,6 @@ class FrontendTimezoneBootstrapTests(unittest.TestCase):
         self.assertIn("async function refreshSelectedRefreshAccounts()", refresh_js)
         self.assertIn("async function copySelectedRefreshAccountsWithAliases()", refresh_js)
         self.assertIn("function exportSelectedRefreshAccounts()", refresh_js)
-        self.assertIn("async function enableForwardingForSelectedRefreshAccounts()", refresh_js)
-        self.assertIn("async function disableForwardingForSelectedRefreshAccounts()", refresh_js)
         self.assertIn("function showRefreshBatchProxyModal()", refresh_js)
         self.assertIn("function showRefreshBatchTagModal(type)", refresh_js)
         self.assertIn("function showRefreshBatchMoveGroupModal()", refresh_js)
@@ -3134,7 +2527,6 @@ class FrontendTimezoneBootstrapTests(unittest.TestCase):
         self.assertIn("function getCurrentAccountBatchSelectionContext()", batch_js)
         self.assertIn("function getAccountBatchSelectedIds(context = getCurrentAccountBatchSelectionContext())", batch_js)
         self.assertIn("function copySelectedAccountsWithAliases()", batch_js)
-        self.assertIn("async function updateForwardingForSelectedAccounts(targetEnabled)", batch_js)
         self.assertIn("async function deleteSelectedAccounts()", batch_js)
         self.assertIn('id="batchRefreshTokensBtn"', layout_html)
         self.assertIn('onclick="copySelectedAccounts()"', layout_html)
@@ -3289,21 +2681,6 @@ class SchedulerTimezoneMigrationTests(unittest.TestCase):
                 email_management.DEFAULT_APP_TIMEZONE,
             )
 
-    def test_init_db_derives_forward_seconds_from_legacy_minutes(self):
-        with self.app.app_context():
-            db = email_management.get_db()
-            db.execute(
-                "DELETE FROM settings WHERE key IN ('forward_check_interval_minutes', 'forward_check_interval_seconds')"
-            )
-            db.execute(
-                "INSERT INTO settings (key, value) VALUES ('forward_check_interval_minutes', '45')"
-            )
-            db.commit()
-
-            email_management.init_db()
-
-            self.assertEqual(email_management.get_setting('forward_check_interval_seconds'), '2700')
-
     def test_scheduler_uses_default_timezone_when_legacy_database_lacks_setting(self):
         class FakeScheduler:
             def __init__(self, timezone=None):
@@ -3341,51 +2718,6 @@ class SchedulerTimezoneMigrationTests(unittest.TestCase):
         self.assertTrue(scheduler.started)
         self.assertEqual(str(scheduler.timezone), email_management.DEFAULT_APP_TIMEZONE)
         self.assertTrue(any(job.get('id') == 'token_refresh' for job in scheduler.jobs))
-
-    def test_scheduler_uses_second_forward_interval_with_legacy_minute_fallback(self):
-        class FakeScheduler:
-            def __init__(self, timezone=None):
-                self.timezone = timezone
-                self.jobs = []
-                self.started = False
-
-            def add_job(self, func=None, trigger=None, **kwargs):
-                self.jobs.append({'func': func, 'trigger': trigger, **kwargs})
-
-            def start(self):
-                self.started = True
-
-            def shutdown(self, wait=True):
-                self.started = False
-
-        def fake_cron_trigger(**kwargs):
-            return {'trigger': 'cron', 'kwargs': kwargs}
-
-        def fake_interval_trigger(**kwargs):
-            return {'trigger': 'interval', 'kwargs': kwargs}
-
-        with self.app.app_context():
-            email_management.init_db()
-            db = email_management.get_db()
-            db.execute("DELETE FROM settings WHERE key = 'forward_check_interval_seconds'")
-            db.commit()
-            self.assertTrue(email_management.set_setting('forward_check_interval_minutes', '60'))
-            email_management.shutdown_scheduler()
-
-        with patch('apscheduler.schedulers.background.BackgroundScheduler', FakeScheduler), \
-             patch('apscheduler.triggers.cron.CronTrigger', side_effect=fake_cron_trigger), \
-             patch('apscheduler.triggers.interval.IntervalTrigger', side_effect=fake_interval_trigger), \
-             patch('atexit.register'), \
-             patch('builtins.print'):
-            scheduler = email_management.init_scheduler()
-
-        self.assertIsInstance(scheduler, FakeScheduler)
-        self.assertTrue(scheduler.started)
-        forward_job = next(job for job in scheduler.jobs if job.get('id') == 'forward_mail')
-        self.assertEqual(forward_job['trigger']['trigger'], 'interval')
-        self.assertEqual(forward_job['trigger']['kwargs']['seconds'], 3600)
-        self.assertEqual(forward_job['max_instances'], 1)
-        self.assertTrue(forward_job['coalesce'])
 
     def test_scheduler_atexit_callback_is_idempotent_after_manual_shutdown(self):
         registered_callbacks = []

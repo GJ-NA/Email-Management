@@ -165,36 +165,6 @@ class ProxyMailTemplateTests(unittest.TestCase):
                 'socks5h://acct.user:a@127.0.0.1:2260',
             )
 
-    def test_upload_account_proxy_own_then_group_inheritance(self):
-        with self.app.app_context():
-            group_id = email_management.add_group(
-                '上传继承组',
-                proxy_url='socks5h://outlook.{mail}:g@127.0.0.1:2260',
-                fallback_proxy_url_1='socks5h://fb.{mail}:g@127.0.0.1:2260',
-            )
-            own = email_management.get_upload_account_resolved_proxy_config({
-                'email': 'Own.User@example.com',
-                'proxy_url': 'socks5h://outlook.{mail}:own@127.0.0.1:2260',
-                'group_id': group_id,
-            })
-            self.assertEqual(own['proxy_url'], 'socks5h://outlook.ownuser:own@127.0.0.1:2260')
-            self.assertEqual(own['fallback_proxy_url_1'], '')
-
-            inherited = email_management.get_upload_account_resolved_proxy_config({
-                'email': 'Bob+1@example.com',
-                'proxy_url': '',
-                'group_id': group_id,
-            })
-            self.assertEqual(inherited['proxy_url'], 'socks5h://outlook.bob1:g@127.0.0.1:2260')
-            self.assertEqual(inherited['fallback_proxy_url_1'], 'socks5h://fb.bob1:g@127.0.0.1:2260')
-
-            empty = email_management.get_upload_account_resolved_proxy_config({
-                'email': 'x@y.com',
-                'proxy_url': '',
-                'group_id': None,
-            })
-            self.assertEqual(empty, email_management.get_empty_proxy_config())
-
     def test_refresh_outlook_account_token_uses_resolved_account_proxy(self):
         with self.app.app_context():
             group_id = email_management.add_group(
@@ -227,75 +197,6 @@ class ProxyMailTemplateTests(unittest.TestCase):
             token_mock.assert_called_once()
             args = token_mock.call_args[0]
             self.assertEqual(args[2], 'socks5h://acct.refreshuser:a@127.0.0.1:2260')
-
-
-class ExtractGraphProxySessionTests(unittest.TestCase):
-    def _make_session(self):
-        class RecordingSession:
-            def __init__(self):
-                self.headers = {}
-                self.trust_env = True
-                self.proxies = {}
-                self.get_calls = []
-                self.post_calls = []
-
-            def get(self, url, **kwargs):
-                self.get_calls.append((url, kwargs))
-                return type('R', (), {
-                    'url': url,
-                    'text': '<input name="PPFT" value="flow"><script>"urlPost":"https://post"</script>',
-                    'status_code': 200,
-                    'headers': {},
-                })()
-
-            def post(self, url, data=None, **kwargs):
-                self.post_calls.append((url, data or {}, kwargs))
-                if 'token' in url or 'oauth2' in url:
-                    return type('R', (), {
-                        'url': url,
-                        'text': '',
-                        'status_code': 200,
-                        'headers': {},
-                        'json': lambda self=None: {
-                            'access_token': 'a',
-                            'refresh_token': 'r',
-                        },
-                    })()
-                return type('R', (), {
-                    'url': 'http://localhost?code=c',
-                    'text': '',
-                    'status_code': 200,
-                    'headers': {},
-                })()
-
-        return RecordingSession()
-
-    def test_extract_sets_session_proxy_and_disables_trust_env(self):
-        session = self._make_session()
-        result = email_management.extract_graph_refresh_token(
-            'user@example.com',
-            'password',
-            session_factory=lambda: session,
-            proxy_url='socks5h://outlook.user:tok@127.0.0.1:2260',
-        )
-        self.assertTrue(result['success'])
-        self.assertFalse(session.trust_env)
-        self.assertEqual(
-            session.proxies.get('https'),
-            'socks5h://outlook.user:tok@127.0.0.1:2260',
-        )
-
-    def test_extract_without_proxy_keeps_trust_env(self):
-        session = self._make_session()
-        session.trust_env = False
-        result = email_management.extract_graph_refresh_token(
-            'user@example.com',
-            'password',
-            session_factory=lambda: session,
-        )
-        self.assertTrue(result['success'])
-        self.assertTrue(session.trust_env)
-        self.assertEqual(session.proxies, {})
 
 
 if __name__ == '__main__':

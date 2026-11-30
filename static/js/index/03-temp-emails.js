@@ -83,13 +83,9 @@
                 ? accountsCache.cloudflareChannels.filter(channel => channel.enabled)
                 : [];
 
-            // 渠道筛选
-            const filter = localStorage.getItem('outlook_temp_email_filter') || 'all';
             const searchQuery = (document.getElementById('globalSearch')?.value || '').trim();
             const normalizedSearchQuery = searchQuery.toLowerCase();
-            let filtered = filter === 'all'
-                ? [...currentAccountListSource]
-                : currentAccountListSource.filter(e => e.provider === filter);
+            let filtered = currentAccountListSource.filter(e => !e.provider || e.provider === 'cloudflare');
 
             if (searchQuery) {
                 filtered = filtered.filter(email => {
@@ -111,19 +107,16 @@
                 updateCurrentGroupHeader(currentGroup);
             }
 
-            const cloudflareGlobalEntries = (filter === 'all' || filter === 'cloudflare')
-                ? cloudflareChannels.filter(channel => {
-                    const label = `Cloudflare所有邮件 · ${channel.name || channel.id}`;
-                    return !searchQuery || label.toLowerCase().includes(normalizedSearchQuery);
-                })
-                : [];
+            const cloudflareGlobalEntries = cloudflareChannels.filter(channel => {
+                const label = `Cloudflare所有邮件 · ${channel.name || channel.id}`;
+                return !searchQuery || label.toLowerCase().includes(normalizedSearchQuery);
+            });
 
             if (filtered.length === 0 && cloudflareGlobalEntries.length === 0) {
-                const providerName = filter === 'duckmail' ? 'DuckMail' : (filter === 'cloudflare' ? 'Cloudflare' : 'GPTMail');
                 const hasAdvancedFilters = !!searchQuery || selectedTagFilters.size > 0;
                 const hint = hasAdvancedFilters
                     ? '未找到匹配的临时邮箱'
-                    : (filter === 'all' ? '暂无临时邮箱<br>点击下方按钮生成' : `暂无 ${providerName} 邮箱`);
+                    : '暂无 Cloudflare 临时邮箱<br>点击上方闪电按钮生成';
                 container.innerHTML = renderEmptyStateMarkup('⚡', hint, {
                     allowHtml: !hasAdvancedFilters,
                     onAction: 'loadTempEmails(true)',
@@ -172,12 +165,11 @@
                             </div>
                         </div>
                         <div class="account-meta-row">
-                            <span class="account-status-pill provider"
-                                style="--pill-accent: ${email.provider === 'duckmail' ? '#ff9800' : (email.provider === 'cloudflare' ? '#f48120' : '#00bcf2')}">
-                                ${escapeHtml(email.provider === 'duckmail' ? 'DuckMail' : (email.provider === 'cloudflare' ? 'Cloudflare' : 'GPTMail'))}
+                            <span class="account-status-pill provider" style="--pill-accent: #f48120">
+                                Cloudflare
                             </span>
                             <span class="account-status-pill muted">临时邮箱</span>
-                            ${email.provider === 'cloudflare' && email.cloudflare_channel_name ? `<span class="account-status-pill muted">${escapeHtml(email.cloudflare_channel_name)}</span>` : ''}
+                            ${email.cloudflare_channel_name ? `<span class="account-status-pill muted">${escapeHtml(email.cloudflare_channel_name)}</span>` : ''}
                         </div>
                         ${(email.tags || []).length ? `<div class="account-tags">${renderAccountTagSummary(email.tags)}</div>` : ''}
                     </div>
@@ -203,29 +195,6 @@
             hideModal('tempEmailProviderModal');
         }
 
-        // 切换 Duckmail 密码可见性
-        function toggleDuckmailPasswordVisibility() {
-            const input = document.getElementById('duckmailPassword');
-            const svg = document.getElementById('duckmailPasswordEyeIcon');
-            if (!input || !svg) return;
-
-            if (input.type === 'password') {
-                input.type = 'text';
-                svg.innerHTML = `
-                    <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/>
-                    <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/>
-                    <path d="M6.61 6.61A13.52 13.52 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/>
-                    <line x1="2" y1="2" x2="22" y2="22"/>
-                `;
-            } else {
-                input.type = 'password';
-                svg.innerHTML = `
-                    <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/>
-                    <circle cx="12" cy="12" r="3"/>
-                `;
-            }
-        }
-
         // 切换 Cloudflare 用户名生成方式
         function toggleCloudflareUsernameMode(mode) {
             const btnRandom = document.getElementById('usernameModeRandom');
@@ -245,10 +214,9 @@
             }
         }
 
-        // 显示提供商选择弹窗
+        // 显示 Cloudflare 临时邮箱生成弹窗
         function showTempEmailProviderModal() {
             closeAllModals();
-            // 动态创建弹窗
             let modal = document.getElementById('tempEmailProviderModal');
             if (!modal) {
                 modal = document.createElement('div');
@@ -258,78 +226,11 @@
                 modal.innerHTML = `
                     <div class="modal-content temp-email-provider-modal-content">
                         <div class="modal-header">
-                            <h3>生成临时邮箱</h3>
+                            <h3>生成 Cloudflare 临时邮箱</h3>
                             <button class="modal-close" onclick="hideTempEmailProviderModal()">&times;</button>
                         </div>
                         <div class="modal-body temp-email-provider-modal-body">
-                            <div class="form-group">
-                                <label class="form-label">选择提供商</label>
-                                <div class="provider-tabs">
-                                    <div class="provider-tab-item">
-                                        <input type="radio" id="providerCloudflare" name="tempEmailProvider" value="cloudflare" checked onchange="toggleTempEmailProvider('cloudflare')">
-                                        <label class="provider-tab-label" for="providerCloudflare" id="providerLabelCloudflare">
-                                            <svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">
-                                                <path d="M17.5 19A3.5 3.5 0 0 0 21 15.5c0-2.79-2.54-4.5-5-4.5-.48 0-.96.06-1.41.17A5.98 5.98 0 0 0 9 8c-3.12 0-5.67 2.43-5.96 5.5A4.5 4.5 0 0 0 7.5 19h10z"/>
-                                            </svg>
-                                            <span>Cloudflare</span>
-                                        </label>
-                                    </div>
-                                    <div class="provider-tab-item">
-                                        <input type="radio" id="providerGptmail" name="tempEmailProvider" value="gptmail" onchange="toggleTempEmailProvider('gptmail')">
-                                        <label class="provider-tab-label" for="providerGptmail" id="providerLabelGptmail">
-                                            <svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">
-                                                <path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275Z"/>
-                                                <path d="m5 3 1 2.5L8.5 6 6 7 5 9.5 4 7 1.5 6 4 5.5Z"/>
-                                                <path d="m19 17 1 2.5 2.5.5-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1Z"/>
-                                            </svg>
-                                            <span>GPTMail</span>
-                                        </label>
-                                    </div>
-                                    <div class="provider-tab-item">
-                                        <input type="radio" id="providerDuckmail" name="tempEmailProvider" value="duckmail" onchange="toggleTempEmailProvider('duckmail')">
-                                        <label class="provider-tab-label" for="providerDuckmail" id="providerLabelDuckmail">
-                                            <svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">
-                                                <path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z"/>
-                                                <path d="M7.5 10.5c.828 0 1.5-.672 1.5-1.5s-.672-1.5-1.5-1.5-1.5.672-1.5 1.5.672 1.5 1.5 1.5z"/>
-                                                <path d="M11.5 11.5c.828 0 1.5-.672 1.5-1.5s-.672-1.5-1.5-1.5-1.5.672-1.5 1.5.672 1.5 1.5 1.5z"/>
-                                                <path d="M16 14c0 1.657-2.686 3-6 3s-6-1.343-6-3"/>
-                                            </svg>
-                                            <span>DuckMail</span>
-                                        </label>
-                                    </div>
-                                </div>
-                            </div>
-                            <div id="gptmailFields">
-                                <div class="form-hint" style="margin-bottom: 12px; text-align: center; padding: 20px 0; color: #64748b;">
-                                    点击下方按钮即可一键生成 GPTMail 临时邮箱
-                                </div>
-                            </div>
-                            <div id="duckmailFields" style="display: none;">
-                                <div class="form-group">
-                                    <label class="form-label">域名</label>
-                                    <select class="form-input" id="duckmailDomain" style="width: 100%;">
-                                        <option value="">加载中...</option>
-                                    </select>
-                                </div>
-                                <div class="form-group">
-                                    <label class="form-label">用户名</label>
-                                    <input type="text" class="form-input" id="duckmailUsername" placeholder="请输入用户名（至少 3 个字符）">
-                                </div>
-                                <div class="form-group">
-                                    <label class="form-label">密码</label>
-                                    <div class="password-wrapper">
-                                        <input type="password" class="form-input" id="duckmailPassword" placeholder="请输入登录密码（至少 6 个字符）">
-                                        <button type="button" class="password-toggle-btn" onclick="toggleDuckmailPasswordVisibility()" title="显示/隐藏密码">
-                                            <svg id="duckmailPasswordEyeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                                <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/>
-                                                <circle cx="12" cy="12" r="3"/>
-                                            </svg>
-                                        </button>
-                                    </div>
-                                    <div class="form-hint">用于登录邮箱，请务必牢记密码。邮件保存 3 天，账号不会自动删除</div>
-                                </div>
-                            </div>
-                            <div id="cloudflareFields" style="display: none;">
+                            <div id="cloudflareFields">
                                 <div class="form-grid-2">
                                     <div class="form-group">
                                         <label class="form-label">渠道</label>
@@ -392,68 +293,10 @@
                 `;
                 document.body.appendChild(modal);
             }
-            // 重置表单，使用上次保存的渠道
-            const defaultProvider = localStorage.getItem('outlook_temp_email_generate') || 'cloudflare';
-            const radio = modal.querySelector(`input[value="${defaultProvider}"]`);
-            if (radio) radio.checked = true;
-            toggleTempEmailProvider(defaultProvider);
+            loadCloudflareChannelsForGenerate();
+            ensureCloudflareGenerateTagsLoaded();
             toggleCloudflareUsernameMode('custom');
             setModalVisible('tempEmailProviderModal', true);
-        }
-
-        // 切换提供商显示
-        function toggleTempEmailProvider(provider) {
-            // 记录用户选择
-            localStorage.setItem('outlook_temp_email_generate', provider);
-
-            const gptmailFields = document.getElementById('gptmailFields');
-            const duckmailFields = document.getElementById('duckmailFields');
-            const cloudflareFields = document.getElementById('cloudflareFields');
-            const labelGpt = document.getElementById('providerLabelGptmail');
-            const labelDuck = document.getElementById('providerLabelDuckmail');
-            const labelCloudflare = document.getElementById('providerLabelCloudflare');
-
-            labelGpt?.classList.toggle('active', provider === 'gptmail');
-            labelDuck?.classList.toggle('active', provider === 'duckmail');
-            labelCloudflare?.classList.toggle('active', provider === 'cloudflare');
-
-            if (provider === 'duckmail') {
-                gptmailFields.style.display = 'none';
-                duckmailFields.style.display = 'block';
-                cloudflareFields.style.display = 'none';
-                loadDuckmailDomains();
-            } else if (provider === 'cloudflare') {
-                gptmailFields.style.display = 'none';
-                duckmailFields.style.display = 'none';
-                cloudflareFields.style.display = 'block';
-                loadCloudflareChannelsForGenerate();
-                ensureCloudflareGenerateTagsLoaded();
-            } else {
-                gptmailFields.style.display = 'block';
-                duckmailFields.style.display = 'none';
-                cloudflareFields.style.display = 'none';
-            }
-        }
-
-        // 加载 DuckMail 域名列表
-        async function loadDuckmailDomains() {
-            const select = document.getElementById('duckmailDomain');
-            select.innerHTML = '<option value="">加载中...</option>';
-            try {
-                const response = await fetch('/api/duckmail/domains');
-                const data = await response.json();
-                if (data.success && data.domains && data.domains.length > 0) {
-                    select.innerHTML = data.domains.map(d =>
-                        `<option value="${escapeHtml(d.domain)}">${escapeHtml(d.domain)}</option>`
-                    ).join('');
-                } else if (data.error) {
-                    select.innerHTML = `<option value="">加载失败: ${escapeHtml(data.error)}</option>`;
-                } else {
-                    select.innerHTML = '<option value="">无可用域名</option>';
-                }
-            } catch (error) {
-                select.innerHTML = `<option value="">加载失败: ${escapeHtml(error.message)}</option>`;
-            }
         }
 
         async function loadCloudflareDomains() {
@@ -594,64 +437,44 @@
             }).join('；');
         }
 
-        // 执行创建临时邮箱
+        // 执行创建 Cloudflare 临时邮箱
         async function doGenerateTempEmail() {
-            const provider = document.querySelector('input[name="tempEmailProvider"]:checked').value;
             const btn = document.getElementById('createTempEmailBtn');
             const originalText = btn.textContent;
             btn.disabled = true;
             btn.textContent = '⏳ 创建中...';
 
             try {
-                let body = { provider };
-
-                if (provider === 'duckmail') {
-                    body.domain = document.getElementById('duckmailDomain').value;
-                    body.username = document.getElementById('duckmailUsername').value.trim();
-                    body.password = document.getElementById('duckmailPassword').value;
-
-                    if (!body.domain) {
-                        showToast('请选择域名', 'error');
-                        return;
-                    }
-                    if (!body.username || body.username.length < 3) {
-                        showToast('用户名至少 3 个字符', 'error');
-                        return;
-                    }
-                    if (!body.password || body.password.length < 6) {
-                        showToast('密码至少 6 个字符', 'error');
-                        return;
-                    }
-                } else if (provider === 'cloudflare') {
-                    body.channel_id = document.getElementById('cloudflareChannel').value;
-                    body.domain = document.getElementById('cloudflareDomain').value;
-                    body.count = parseInt(document.getElementById('cloudflareGenerateCount')?.value || '1', 10);
-                    body.tag_ids = getCloudflareGenerateSelectedTagIds();
-                    const usernameLines = getCloudflareUsernameLines();
-                    if (usernameLines.length > 0) {
-                        body.usernames = usernameLines;
-                    }
-
-                    if (!body.channel_id) {
-                        showToast('请选择渠道', 'error');
-                        return;
-                    }
-                    if (!body.domain) {
-                        showToast('请选择域名', 'error');
-                        return;
-                    }
-                    if (Number.isNaN(body.count) || body.count < 1 || body.count > 50) {
-                        showToast('数量必须在 1-50 之间', 'error');
-                        return;
-                    }
-                    if (usernameLines.length > 0 && usernameLines.length !== body.count) {
-                        showToast('用户名数量必须与创建数量一致', 'error');
-                        return;
-                    }
+                const body = {
+                    provider: 'cloudflare',
+                    channel_id: document.getElementById('cloudflareChannel').value,
+                    domain: document.getElementById('cloudflareDomain').value,
+                    count: parseInt(document.getElementById('cloudflareGenerateCount')?.value || '1', 10),
+                    tag_ids: getCloudflareGenerateSelectedTagIds()
+                };
+                const usernameLines = getCloudflareUsernameLines();
+                if (usernameLines.length > 0) {
+                    body.usernames = usernameLines;
                 }
 
-                const useCloudflareBatch = provider === 'cloudflare';
-                const response = await fetch(useCloudflareBatch ? '/api/temp-emails/generate-batch' : '/api/temp-emails/generate', {
+                if (!body.channel_id) {
+                    showToast('请选择渠道', 'error');
+                    return;
+                }
+                if (!body.domain) {
+                    showToast('请选择域名', 'error');
+                    return;
+                }
+                if (Number.isNaN(body.count) || body.count < 1 || body.count > 50) {
+                    showToast('数量必须在 1-50 之间', 'error');
+                    return;
+                }
+                if (usernameLines.length > 0 && usernameLines.length !== body.count) {
+                    showToast('用户名数量必须与创建数量一致', 'error');
+                    return;
+                }
+
+                const response = await fetch('/api/temp-emails/generate-batch', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(body)
@@ -660,17 +483,13 @@
                 const data = await response.json();
 
                 if (data.success) {
-                    if (useCloudflareBatch) {
-                        const failedText = data.failed_count ? `，失败 ${data.failed_count} 个` : '';
-                        const failureSummary = formatCloudflareBatchFailureSummary(data.failures);
-                        const failureSummaryText = failureSummary ? `：${failureSummary}` : '';
-                        showToast(
-                            `已生成 ${data.created_count || 0} 个临时邮箱${failedText}${failureSummaryText}`,
-                            data.failed_count ? 'warning' : 'success'
-                        );
-                    } else {
-                        showToast(`临时邮箱已生成: ${data.email}`, 'success');
-                    }
+                    const failedText = data.failed_count ? `，失败 ${data.failed_count} 个` : '';
+                    const failureSummary = formatCloudflareBatchFailureSummary(data.failures);
+                    const failureSummaryText = failureSummary ? `：${failureSummary}` : '';
+                    showToast(
+                        `已生成 ${data.created_count || 0} 个临时邮箱${failedText}${failureSummaryText}`,
+                        data.failed_count ? 'warning' : 'success'
+                    );
                     hideModal('tempEmailProviderModal');
                     delete accountsCache['temp'];
                     loadTempEmails(true);
@@ -692,7 +511,7 @@
             currentCloudflareGlobalChannelId = null;
             currentCloudflareGlobalChannelName = '';
             isTempEmailGroup = true;
-            currentMethod = 'gptmail';
+            currentMethod = 'cloudflare';
             currentEmailId = null;
             currentEmailDetail = null;
             currentSkip = 0;
@@ -1097,16 +916,12 @@
 
                 if (data.success) {
                     currentEmails = data.emails;
-                    currentMethod = data.method === 'DuckMail'
-                        ? 'duckmail'
-                        : (data.method === 'Cloudflare' ? 'cloudflare' : 'gptmail');
+                    currentMethod = 'cloudflare';
 
                     const methodTag = document.getElementById('methodTag');
-                    methodTag.textContent = data.method || 'GPTMail';
+                    methodTag.textContent = data.method || 'Cloudflare';
                     methodTag.style.display = 'inline';
-                    methodTag.style.backgroundColor = data.method === 'DuckMail'
-                        ? '#ff9800'
-                        : (data.method === 'Cloudflare' ? '#f48120' : '#00bcf2');
+                    methodTag.style.backgroundColor = '#f48120';
                     methodTag.style.color = 'white';
 
                     document.getElementById('emailCount').textContent = `(${data.count})`;

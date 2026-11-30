@@ -338,8 +338,28 @@
                 const groupIdBadgeText = formatGroupIdBadgeText(group.id);
                 const count = group.descendant_account_count ?? group.account_count ?? 0;
 
+                const hasActions = !isSystem;
+                const actionsMarkup = hasActions ? `
+                            <div class="group-actions">
+                                <button type="button" class="group-action-btn" onclick="event.stopPropagation(); editGroup(${group.id})" title="编辑分组" aria-label="编辑分组">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <path d="M12 20h9"></path>
+                                        <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+                                    </svg>
+                                </button>
+                                ${!isDefault ? `<button type="button" class="group-action-btn delete" onclick="event.stopPropagation(); deleteGroup(${group.id})" title="删除分组" aria-label="删除分组">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <polyline points="3 6 5 6 21 6"></polyline>
+                                        <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+                                        <path d="M10 11v6"></path>
+                                        <path d="M14 11v6"></path>
+                                        <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+                                    </svg>
+                                </button>` : ''}
+                            </div>` : '';
+
                 return `
-                    <div class="group-item level-${level} ${currentGroupId === group.id ? 'active' : ''} ${isTempGroup ? 'temp-email-group' : ''} ${isMovable ? 'draggable' : ''} ${isDragging ? 'dragging' : ''}"
+                    <div class="group-item level-${level} ${currentGroupId === group.id ? 'active' : ''} ${hasActions ? 'has-actions' : ''} ${isTempGroup ? 'temp-email-group' : ''} ${isMovable ? 'draggable' : ''} ${isDragging ? 'dragging' : ''}"
                           data-group-id="${group.id}"
                           data-parent-id="${normalizeGroupParentId(group.parent_id) || ''}"
                           data-level="${level}"
@@ -348,12 +368,8 @@
                         <div class="group-row-1">
                             ${hasChildren && !isTempGroup ? `<button type="button" class="group-toggle ${collapsed ? 'collapsed' : ''}" onclick="toggleGroupCollapsed(event, ${group.id})" title="${collapsed ? '展开' : '折叠'}">▾</button>` : '<span class="group-toggle-spacer"></span>'}
                             <div class="group-color" style="background-color: ${escapeHtml(sanitizeColor(group.color, '#666666'))}"></div>
-                            <span class="group-name">${escapeHtml(groupName)}${isTempGroup ? ' ⚡' : ''}</span>
-                            <span class="group-count">${count || 0}</span>
-                            <div class="group-actions">
-                                ${!isSystem ? `<button class="group-action-btn" onclick="event.stopPropagation(); editGroup(${group.id})" title="编辑">✏️</button>` : ''}
-                                ${!isDefault && !isSystem ? `<button class="group-action-btn" onclick="event.stopPropagation(); deleteGroup(${group.id})" title="删除">🗑️</button>` : ''}
-                            </div>
+                            <span class="group-name" title="${escapeHtml(groupName)}">${escapeHtml(groupName)}${isTempGroup ? ' ⚡' : ''}</span>
+                            <span class="group-count">${count || 0}</span>${actionsMarkup}
                         </div>
                     </div>
                     ${hasChildren && !collapsed ? renderGroupTree(group.children) : ''}
@@ -793,15 +809,9 @@
                     importSelect.value = groupId;
                 }
             }
-            // 临时邮箱：先应用上次保存的筛选渠道，再更新面板（按钮样式依赖 filter 值）
+            // 临时邮箱仅保留 Cloudflare 渠道
             if (isTempEmailGroup) {
-                // 读取缓存，如果没有或者无效（被设为all），则给默认值 gptmail 
-                let storedFilter = localStorage.getItem('outlook_temp_email_filter');
-                if (!storedFilter || storedFilter === 'all') {
-                    storedFilter = 'gptmail';
-                }
-                window.tempEmailProviderFilter = storedFilter;
-                localStorage.setItem('outlook_temp_email_filter', storedFilter);
+                window.tempEmailProviderFilter = 'cloudflare';
             }
             // 更新账号面板头部动作
             updateAccountPanelActions();
@@ -895,19 +905,13 @@
                         </svg>
                     </button>
                 `;
-                // 显示渠道筛选、隐藏排序
-                document.getElementById('tempEmailProviderFilter').style.display = 'flex';
+                // 隐藏排序与分页控件
                 document.querySelector('.sort-control').style.display = 'none';
                 closeAccountSortMenu();
                 document.getElementById('accountPageSizeContainer').style.display = 'none';
                 syncAccountSearchScopeVisibility();
                 setAccountVerifyStatusFilterVisibility(true);
                 updateTagFilter();
-                // 同步筛选按钮样式
-                const currentFilter = localStorage.getItem('outlook_temp_email_filter') || 'all';
-                document.querySelectorAll('.provider-filter-btn').forEach(btn => {
-                    btn.classList.toggle('active', btn.dataset.provider === currentFilter);
-                });
                 if (searchInput) {
                     searchInput.placeholder = '搜索临时邮箱地址或标签...';
                 }
@@ -922,21 +926,14 @@
                         </svg>
                     </button>
                     ${renderAccountMinimalModeButton()}
-                    <button class="panel-action-btn panel-action-btn-accent" onclick="showGetRefreshTokenModal()" title="授权并保存 Outlook 账号">
-                        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                            <circle cx="5.5" cy="10.5" r="3.5"></circle>
-                            <path d="M8 8l5-5M13 3h2v2M11 5h2v2"></path>
-                        </svg>
-                    </button>
-                    <button class="panel-action-btn panel-action-btn-primary" onclick="showAddAccountModal()" title="导入邮箱账号">
-                        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
-                            <path fill-rule="evenodd"
-                                d="M8 2a.75.75 0 01.75.75v4.5h4.5a.75.75 0 010 1.5h-4.5v4.5a.75.75 0 01-1.5 0v-4.5h-4.5a.75.75 0 010-1.5h4.5v-4.5A.75.75 0 018 2z" />
+                    <button class="panel-action-btn panel-action-btn-primary" onclick="showAddAccountModal()" title="导入邮箱账号" aria-label="导入邮箱账号">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                            <line x1="12" y1="5" x2="12" y2="19"></line>
+                            <line x1="5" y1="12" x2="19" y2="12"></line>
                         </svg>
                     </button>
                 `;
-                // 隐藏渠道筛选、显示排序、恢复标签筛选
-                document.getElementById('tempEmailProviderFilter').style.display = 'none';
+                // 显示排序、分页并恢复标签筛选
                 document.querySelector('.sort-control').style.display = 'flex';
                 document.getElementById('accountPageSizeContainer').style.display = 'flex';
                 syncAccountSearchScopeVisibility();
@@ -948,27 +945,6 @@
                 if (searchInput) {
                     searchInput.placeholder = '邮箱|别名|备注|标签';
                 }
-            }
-        }
-
-        // 筛选临时邮箱渠道（点击已激活的按钮取消筛选）
-        function filterTempEmailByProvider(provider) {
-            if (provider === 'all') {
-                localStorage.setItem('outlook_temp_email_filter', 'all');
-            } else if (localStorage.getItem('outlook_temp_email_filter') === provider) {
-                // 点击已激活的按钮取消筛选（显示全部）
-                localStorage.setItem('outlook_temp_email_filter', 'all');
-            } else {
-                localStorage.setItem('outlook_temp_email_filter', provider);
-            }
-
-            // 更新按钮样式
-            const currentFilter = localStorage.getItem('outlook_temp_email_filter') || 'all';
-            document.querySelectorAll('.provider-filter-btn').forEach(btn => {
-                btn.classList.toggle('active', btn.dataset.provider === currentFilter);
-            });
-            if (accountsCache['temp']) {
-                renderTempEmailList(accountsCache['temp']);
             }
         }
 
@@ -1727,7 +1703,6 @@
                                 ${escapeHtml(getProviderLabel(acc.provider || (acc.account_type === 'outlook' ? 'outlook' : 'custom')))}${acc.account_type === 'pop3' ? ' POP3' : ''}
                             </span>
                             ${renderAccountVerifyStatus(acc)}
-                            ${showForwardStatusLabel(!!acc.forward_enabled)}
                             ${acc.status === 'inactive' ? '<span class="account-status-pill muted">已停用</span>' : ''}
                             ${acc.last_refresh_status === 'failed' ? '<span class="account-status-pill danger">刷新失败</span>' : ''}
                         </div>
@@ -1738,13 +1713,19 @@
                         ${renderAccountFooter(acc)}
                     </div>
                     <div class="account-menu-wrap">
+                        <div class="account-hover-actions">
+                            <button class="account-hover-btn" type="button" data-account-action="copy" data-account-email="${escapeHtml(acc.email)}" title="复制邮箱" aria-label="复制邮箱">
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                            </button>
+                            <button class="account-hover-btn" type="button" data-account-action="edit" data-account-id="${acc.id}" title="编辑账号" aria-label="编辑账号">
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+                            </button>
+                        </div>
                         <button class="account-menu-trigger" type="button" data-account-menu-toggle="true" title="更多操作">⋯</button>
                         <div class="account-menu-panel">
                             <button class="account-action-btn" type="button" data-account-action="copy" data-account-email="${escapeHtml(acc.email)}">复制邮箱</button>
                             <button class="account-action-btn" type="button" data-account-action="share" data-account-id="${acc.id}" data-account-email="${escapeHtml(acc.email)}">分享邮箱</button>
-                            <button class="account-action-btn" type="button" data-account-action="forwardingLogs" data-account-id="${acc.id}" data-account-email="${escapeHtml(acc.email)}">转发日志</button>
                             <button class="account-action-btn" type="button" data-account-action="toggleStatus" data-account-id="${acc.id}" data-account-status="${escapeHtml(acc.status || 'active')}">${acc.status === 'inactive' ? '启用账号' : '停用账号'}</button>
-                            ${((acc.account_type || 'outlook') !== 'imap' && (acc.account_type || 'outlook') !== 'pop3') ? `<button class="account-action-btn" type="button" data-account-action="outlookAutoAuth" data-account-id="${acc.id}" data-account-email="${escapeHtml(acc.email)}">加入自动授权</button>` : ''}
                             <button class="account-action-btn" type="button" data-account-action="edit" data-account-id="${acc.id}">编辑账号</button>
                             <button class="account-action-btn delete" type="button" data-account-action="delete" data-account-id="${acc.id}" data-account-email="${escapeHtml(acc.email)}">删除账号</button>
                         </div>
@@ -2449,116 +2430,6 @@
             return !!(selectedGroup && selectedGroup.name === '临时邮箱');
         }
 
-        function normalizeForwardChannels(rawChannels) {
-            const aliases = {
-                email: 'smtp',
-                smtp: 'smtp',
-                tg: 'telegram',
-                telegram: 'telegram',
-                wecom: 'wecom',
-                wechatwork: 'wecom',
-                qywx: 'wecom'
-            };
-            const values = Array.isArray(rawChannels)
-                ? rawChannels
-                : String(rawChannels || '').split(',');
-
-            return [...new Set(
-                values
-                    .map(channel => aliases[String(channel || '').trim().toLowerCase()])
-                    .filter(Boolean)
-            )];
-        }
-
-        function getSelectedForwardChannels() {
-            const checkboxMap = {
-                smtp: 'forwardChannelSmtp',
-                telegram: 'forwardChannelTelegram',
-                wecom: 'forwardChannelWecom',
-            };
-            return Object.keys(checkboxMap).filter(channel =>
-                document.getElementById(checkboxMap[channel])?.checked
-            );
-        }
-
-        function setSelectedForwardChannels(rawChannels) {
-            const channels = normalizeForwardChannels(rawChannels);
-            const smtpCheckbox = document.getElementById('forwardChannelSmtp');
-            const telegramCheckbox = document.getElementById('forwardChannelTelegram');
-            const wecomCheckbox = document.getElementById('forwardChannelWecom');
-            if (smtpCheckbox) smtpCheckbox.checked = channels.includes('smtp');
-            if (telegramCheckbox) telegramCheckbox.checked = channels.includes('telegram');
-            if (wecomCheckbox) wecomCheckbox.checked = channels.includes('wecom');
-            syncForwardChannelUI();
-        }
-
-        function syncForwardChannelUI() {
-            const selectedChannels = new Set(getSelectedForwardChannels());
-
-            document.querySelectorAll('#forwardChannelPicker .forward-channel-option').forEach(option => {
-                const input = option.querySelector('input');
-                option.classList.toggle('is-selected', !!input?.checked);
-            });
-
-            document.querySelectorAll('#forwardChannelPanels .forward-channel-panel').forEach(panel => {
-                const channel = panel.dataset.channel;
-                panel.hidden = !selectedChannels.has(channel);
-            });
-
-            const emptyState = document.getElementById('forwardChannelEmptyState');
-            if (emptyState) {
-                emptyState.hidden = selectedChannels.size > 0;
-            }
-        }
-
-        const SMTP_FORWARD_PROVIDER_OPTIONS = ['outlook', 'qq', '163', '126', 'yahoo', 'aliyun', 'custom'];
-
-        function normalizeSmtpForwardProvider(value) {
-            const provider = String(value || '').trim().toLowerCase();
-            return SMTP_FORWARD_PROVIDER_OPTIONS.includes(provider) ? provider : 'custom';
-        }
-
-        const SMTP_PROVIDER_PRESETS = {
-            outlook: { host: 'smtp-mail.outlook.com', port: '587', useTls: true, useSsl: false, hint: 'Outlook 推荐使用 SMTP + STARTTLS（587）。' },
-            qq: { host: 'smtp.qq.com', port: '465', useTls: false, useSsl: true, hint: 'QQ 邮箱通常使用 SMTP 授权码，默认 SSL 465。' },
-            '163': { host: 'smtp.163.com', port: '465', useTls: false, useSsl: true, hint: '163 邮箱通常使用 SMTP 授权码，默认 SSL 465。' },
-            '126': { host: 'smtp.126.com', port: '465', useTls: false, useSsl: true, hint: '126 邮箱通常使用 SMTP 授权码，默认 SSL 465。' },
-            yahoo: { host: 'smtp.mail.yahoo.com', port: '465', useTls: false, useSsl: true, hint: 'Yahoo 默认 SSL 465。' },
-            aliyun: { host: 'smtp.aliyun.com', port: '465', useTls: false, useSsl: true, hint: '阿里邮箱默认 SSL 465。' },
-            custom: { host: '', port: '465', useTls: false, useSsl: true, hint: '自定义模式下，请手动填写 SMTP 主机、端口和连接方式。' }
-        };
-
-        function ensureForwardingSettingsUI() {
-            if (!document.getElementById('forwardingSettingsSection')) return;
-            syncForwardChannelUI();
-            syncSmtpProviderUI(false);
-        }
-
-        function syncSmtpProviderUI(applyPreset = false) {
-            const providerSelect = document.getElementById('settingsSmtpProvider');
-            const hostInput = document.getElementById('settingsSmtpHost');
-            const portInput = document.getElementById('settingsSmtpPort');
-            const useTlsInput = document.getElementById('settingsSmtpUseTls');
-            const useSslInput = document.getElementById('settingsSmtpUseSsl');
-            const providerHint = document.getElementById('settingsSmtpProviderHint');
-            const fromHint = document.getElementById('settingsSmtpFromEmailHint');
-            if (!providerSelect || !hostInput || !portInput || !useTlsInput || !useSslInput || !providerHint || !fromHint) return;
-
-            const provider = normalizeSmtpForwardProvider(providerSelect.value || 'custom');
-            providerSelect.value = provider;
-            const preset = SMTP_PROVIDER_PRESETS[provider] || SMTP_PROVIDER_PRESETS.custom;
-
-            if (applyPreset) {
-                hostInput.value = preset.host;
-                portInput.value = preset.port;
-                useTlsInput.checked = !!preset.useTls;
-                useSslInput.checked = !!preset.useSsl;
-            }
-
-            providerHint.textContent = preset.hint;
-            fromHint.textContent = '可选。留空时默认使用 SMTP 用户名作为发件人邮箱。';
-        }
-
         function updateEditAccountFields() {
             const provider = document.getElementById('editProviderSelect')?.value || 'outlook';
             const isOutlook = provider === 'outlook';
@@ -2570,7 +2441,6 @@
             const refreshTokenGroup = document.getElementById('editRefreshToken')?.closest('.form-group');
             const imapFields = document.getElementById('editImapFields');
             const customImapFields = document.getElementById('editCustomImapFields');
-            const reauthorizeGroup = document.getElementById('editReauthorizeGroup');
             const passwordLabel = document.getElementById('editImapPasswordLabel');
             const hostLabel = document.getElementById('editImapHostLabel');
             const portLabel = document.getElementById('editImapPortLabel');
@@ -2592,7 +2462,6 @@
             if (refreshTokenGroup) refreshTokenGroup.style.display = isOutlook ? '' : 'none';
             if (imapFields) imapFields.style.display = isOutlook ? 'none' : '';
             if (customImapFields) customImapFields.style.display = provider === 'custom' ? '' : 'none';
-            if (reauthorizeGroup) reauthorizeGroup.style.display = isOutlook ? '' : 'none';
             if (protocolGroup) protocolGroup.style.display = !isOutlook && supportsPop3 ? '' : 'none';
             if (passwordLabel) passwordLabel.textContent = accountType === 'pop3' ? 'POP3 客户端授权码' : 'IMAP 密码 / 授权码';
             if (hostLabel) hostLabel.textContent = accountType === 'pop3' ? 'POP3 服务器' : 'IMAP 服务器';
@@ -2606,8 +2475,6 @@
         function updateImportHint() {
             const hintEl = document.getElementById('importFormatHint');
             const inputEl = document.getElementById('accountInput');
-            const channelGroup = document.getElementById('importChannelGroup');
-            const channelSelect = document.getElementById('importChannelSelect');
             const cloudflareChannelGroup = document.getElementById('importCloudflareChannelGroup');
             const cloudflareModeGroup = document.getElementById('importCloudflareModeGroup');
             const cloudflareModeSelect = document.getElementById('importCloudflareImportMode');
@@ -2625,7 +2492,6 @@
             if (!hintEl || !inputEl) return;
 
             const isTempGroup = isTempImportGroup();
-            if (channelGroup) channelGroup.style.display = isTempGroup ? '' : 'none';
             if (providerGroup) providerGroup.style.display = isTempGroup ? 'none' : '';
             if (!isTempGroup) {
                 if (cloudflareChannelGroup) cloudflareChannelGroup.style.display = 'none';
@@ -2640,47 +2506,27 @@
             if (isTempGroup) {
                 if (customImapSettings) customImapSettings.style.display = 'none';
                 if (protocolGroup) protocolGroup.style.display = 'none';
-                const channel = channelSelect ? channelSelect.value : 'gptmail';
-                const isCloudflare = channel === 'cloudflare';
                 const cloudflareMode = cloudflareModeSelect ? cloudflareModeSelect.value : 'auto';
-                if (cloudflareChannelGroup) cloudflareChannelGroup.style.display = isCloudflare ? '' : 'none';
-                if (cloudflareModeGroup) cloudflareModeGroup.style.display = isCloudflare ? '' : 'none';
-                if (importSource) importSource.style.display = isCloudflare && cloudflareMode === 'auto' ? 'none' : '';
-                if (isCloudflare && typeof loadCloudflareChannelsForImport === 'function') {
+                if (cloudflareChannelGroup) cloudflareChannelGroup.style.display = '';
+                if (cloudflareModeGroup) cloudflareModeGroup.style.display = '';
+                if (importSource) importSource.style.display = cloudflareMode === 'auto' ? 'none' : '';
+                if (typeof loadCloudflareChannelsForImport === 'function') {
                     loadCloudflareChannelsForImport();
                 }
-                if (channel === 'duckmail') {
-                    hintEl.textContent = '格式：邮箱----密码，每行一个。';
-                    inputEl.placeholder = '邮箱----密码';
+                if (cloudflareMode === 'auto') {
+                    hintEl.textContent = '自动从所选 Cloudflare 渠道拉取邮箱地址并导入，不拉取 JWT。';
+                    inputEl.placeholder = '';
                     if (exampleEl) {
-                        exampleEl.style.display = '';
-                        exampleEl.textContent = '示例：\nuser@duck.com----mypassword\nuser2@duck.com----password2';
+                        exampleEl.style.display = 'none';
+                        exampleEl.textContent = '';
                     }
                     return;
                 }
-                if (channel === 'cloudflare') {
-                    if (cloudflareMode === 'auto') {
-                        hintEl.textContent = '自动从所选 Cloudflare 渠道拉取邮箱地址并导入，不拉取 JWT。';
-                        inputEl.placeholder = '';
-                        if (exampleEl) {
-                            exampleEl.style.display = 'none';
-                            exampleEl.textContent = '';
-                        }
-                        return;
-                    }
-                    hintEl.textContent = '格式：每行一个邮箱地址。手动导入不再支持 邮箱----JWT。';
-                    inputEl.placeholder = 'user@example.com\nuser2@example.com';
-                    if (exampleEl) {
-                        exampleEl.style.display = '';
-                        exampleEl.textContent = '示例：\nuser@example.com\nuser2@example.com';
-                    }
-                    return;
-                }
-                hintEl.textContent = '格式：每行一个邮箱地址。';
-                inputEl.placeholder = '每行一个邮箱地址';
+                hintEl.textContent = '格式：每行一个邮箱地址。手动导入不再支持 邮箱----JWT。';
+                inputEl.placeholder = 'user@example.com\nuser2@example.com';
                 if (exampleEl) {
                     exampleEl.style.display = '';
-                    exampleEl.textContent = '示例：\nuser1@gptmail.com\nuser2@gptmail.com';
+                    exampleEl.textContent = '示例：\nuser@example.com\nuser2@example.com';
                 }
                 return;
             }

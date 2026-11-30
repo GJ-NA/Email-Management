@@ -97,14 +97,6 @@
                                     <!-- 分组选项将通过 JS 动态加载 -->
                                 </select>
                             </div>
-                            <div class="form-group" id="importChannelGroup" style="display: none;">
-                                <label class="form-label">临时邮箱类型</label>
-                                <select class="form-select" id="importChannelSelect" onchange="updateImportHint()">
-                                    <option value="gptmail">GPTMail</option>
-                                    <option value="duckmail">DuckMail</option>
-                                    <option value="cloudflare">Cloudflare</option>
-                                </select>
-                            </div>
                             <div class="form-group" id="importCloudflareChannelGroup" style="display: none;">
                                 <label class="form-label">Cloudflare 渠道</label>
                                 <select class="form-select" id="importCloudflareChannelSelect"></select>
@@ -177,13 +169,6 @@
                                     <option value="active">正常</option>
                                     <option value="inactive">停用</option>
                                 </select>
-                            </div>
-                            <div class="form-group import-account-default-field" id="importForwardGroup">
-                                <label class="settings-toggle settings-toggle--inline">
-                                    <input type="checkbox" id="importForwardEnabled">
-                                    <span class="form-label">导入后启用邮件转发</span>
-                                </label>
-                                <div class="form-hint">开启后，新导入账号会立即参与转发轮询。</div>
                             </div>
                         </div>
                     </section>
@@ -285,13 +270,6 @@
                                 <div class="form-hint">值越小越靠前，填 0 表示不参与自定义排序。</div>
                             </div>
                             <div class="form-group edit-account-span-2">
-                                <label class="settings-toggle settings-toggle--inline">
-                                    <input type="checkbox" id="editForwardEnabled">
-                                    <span class="form-label">启用邮件转发</span>
-                                </label>
-                                <div class="form-hint">开启后会按系统设置转发到邮箱或 Telegram。</div>
-                            </div>
-                            <div class="form-group edit-account-span-2">
                                 <label class="form-label">标签</label>
                                 <div class="tag-filter-dropdown" id="editTagFilterDropdown">
                                     <button class="tag-filter-trigger" type="button" onclick="toggleEditTagDropdown(event)">
@@ -346,10 +324,6 @@
                             <div class="form-group edit-account-span-2">
                                 <label class="form-label">Refresh Token</label>
                                 <textarea class="form-textarea edit-account-token" id="editRefreshToken"></textarea>
-                            </div>
-                            <div class="form-group edit-account-span-2" id="editReauthorizeGroup" style="display: none;">
-                                <button type="button" class="btn btn-secondary" onclick="showReauthorizeAccountModalFromEdit()">重新授权并刷新</button>
-                                <div class="form-hint">为当前 Outlook 账号重新获取授权，保存后会自动执行一次 Token 刷新验证。</div>
                             </div>
                             <div id="editImapFields" class="edit-account-grid edit-account-span-2" style="display: none;">
                                 <div class="form-group">

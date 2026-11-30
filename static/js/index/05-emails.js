@@ -497,6 +497,7 @@
 
         // 加载邮件列表
         async function loadEmails(email, forceRefresh = false) {
+            if (typeof clearEmailListFilters === 'function' && email !== currentAccount) { clearEmailListFilters({ rerender: false }); }
             const container = document.getElementById('emailList');
 
             // 切换账号/刷新时清除选中状态
@@ -918,10 +919,75 @@
             `;
         }
 
+        let emailListSearchQuery = '';
+        let emailListUnreadOnly = false;
+
+        function getFilteredEmailList(emails) {
+            const list = Array.isArray(emails) ? emails : [];
+            const query = String(emailListSearchQuery || '').trim().toLowerCase();
+            if (!emailListUnreadOnly && !query) {
+                return list;
+            }
+            return list.filter(email => {
+                if (emailListUnreadOnly && email.is_read !== false) {
+                    return false;
+                }
+                if (!query) return true;
+                const otp = typeof extractVerificationCode === 'function'
+                    ? extractVerificationCode(email.subject, email.body_preview)
+                    : '';
+                const haystack = `${email.subject || ''} ${email.from || ''} ${email.to || ''} ${email.body_preview || ''} ${otp}`.toLowerCase();
+                return haystack.includes(query);
+            });
+        }
+
+        function syncEmailListFilterControls() {
+            const clearBtn = document.getElementById('emailListFilterClearBtn');
+            const unreadBtn = document.getElementById('emailUnreadFilterBtn');
+            if (clearBtn) {
+                clearBtn.hidden = !emailListSearchQuery && !emailListUnreadOnly;
+            }
+            if (unreadBtn) {
+                unreadBtn.classList.toggle('is-active', emailListUnreadOnly);
+                unreadBtn.setAttribute('aria-pressed', emailListUnreadOnly ? 'true' : 'false');
+            }
+        }
+
+        function handleEmailListFilterChange() {
+            const input = document.getElementById('emailListSearchInput');
+            emailListSearchQuery = input ? input.value : '';
+            syncEmailListFilterControls();
+            renderEmailList(currentEmails);
+        }
+
+        function toggleEmailUnreadFilter() {
+            emailListUnreadOnly = !emailListUnreadOnly;
+            syncEmailListFilterControls();
+            renderEmailList(currentEmails);
+        }
+
+        function clearEmailListFilters({ rerender = true } = {}) {
+            emailListSearchQuery = '';
+            emailListUnreadOnly = false;
+            const input = document.getElementById('emailListSearchInput');
+            if (input) input.value = '';
+            syncEmailListFilterControls();
+            if (rerender) {
+                renderEmailList(currentEmails);
+            }
+        }
+
+        window.handleEmailListFilterChange = handleEmailListFilterChange;
+        window.toggleEmailUnreadFilter = toggleEmailUnreadFilter;
+        window.clearEmailListFilters = clearEmailListFilters;
+
         function renderEmailList(emails) {
             const container = document.getElementById('emailList');
+            const sourceEmails = Array.isArray(emails) ? emails : [];
+            const filteredEmails = getFilteredEmailList(sourceEmails);
+            syncEmailListFilterControls();
 
-            if (emails.length === 0) {
+            if (sourceEmails.length === 0) {
                 const emptyStateText = isTempEmailGroup
                     ? '暂无邮件'
                     : `${getFolderDisplayName(currentFolder)}为空`;
@@ -932,7 +998,6 @@
                     onAction: 'refreshEmails()',
                     actionTitle: '刷新邮件列表'
                 });
-                // Reset selection
                 selectedEmailIds.clear();
                 currentEmailId = null;
                 updateEmailBatchActionBar();
@@ -944,18 +1009,34 @@
                 ? renderCloudflareGlobalFilterBar()
                 : '';
 
-            container.innerHTML = listPrefix + emails.map((email, index) => {
+            if (filteredEmails.length === 0) {
+                container.innerHTML = listPrefix + `
+                    <div class="empty-state">
+                        <div class="empty-state-text">没有匹配的邮件</div>
+                        <button type="button" class="empty-state-refresh-btn" onclick="clearEmailListFilters()">清除筛选条件</button>
+                    </div>
+                `;
+                updateEmailBatchActionBar();
+                return;
+            }
+
+            container.innerHTML = listPrefix + filteredEmails.map((email) => {
+                const index = Math.max(0, sourceEmails.indexOf(email));
                 const isChecked = selectedEmailIds.has(email.id);
                 const isActive = currentEmailId === email.id;
                 const recipientDisplayLabel = getRecipientDisplayLabel(email);
                 const sourceLabel = getEmailSourceLabel(email);
                 const hasAttachments = Boolean(email.has_attachments);
                 const isNewlySynced = highlightedNewEmailKeys.has(getEmailMessageStableKey(email));
+                const otpCode = typeof extractVerificationCode === 'function'
+                    ? extractVerificationCode(email.subject, email.body_preview)
+                    : '';
+                const safeId = escapeHtml(String(email.id || ''));
                 return `
                 <div class="email-item ${email.is_read === false ? 'unread' : ''} ${isActive ? 'active' : ''} ${isNewlySynced ? 'newly-synced' : ''}"
                      data-email-id="${escapeHtml(String(email.id || ''))}"
                      data-email-index="${index}">
-                    <div class="email-checkbox-wrapper" data-email-id="${escapeHtml(String(email.id || ''))}">
+                    <div class="email-checkbox-wrapper" data-email-id="${safeId}">
                         <input type="checkbox" class="email-checkbox" ${isChecked ? 'checked' : ''} style="pointer-events: none;">
                     </div>
                     <div class="email-body">
@@ -973,14 +1054,74 @@
                         </div>
                         <div class="email-subject">${escapeHtml(email.subject || '无主题')}</div>
                         <div class="email-preview">${escapeHtml((email.body_preview || '').trim() || '暂无预览内容')}</div>
+                        ${otpCode ? `
+                        <div class="email-otp-row">
+                            <button type="button" class="email-otp-pill" data-otp-code="${escapeHtml(otpCode)}" title="点击复制验证码 ${escapeHtml(otpCode)}">
+                                <span>验证码</span>
+                                <code>${escapeHtml(otpCode)}</code>
+                            </button>
+                        </div>
+                        ` : ''}
+                    </div>
+                    <div class="email-hover-actions">
+                        ${email.is_read === false && !isTempEmailGroup ? `
+                        <button type="button" class="email-hover-btn" data-email-quick-action="markRead" data-email-id="${safeId}" title="标为已读" aria-label="标为已读">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                        </button>
+                        ` : ''}
+                        <button type="button" class="email-hover-btn email-hover-btn--danger" data-email-quick-action="delete" data-email-id="${safeId}" title="删除邮件" aria-label="删除邮件">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+                        </button>
                     </div>
                 </div>
             `}).join('');
 
             updateEmailBatchActionBar();
+            scheduleTopEmailsDetailPrefetch(filteredEmails);
         }
 
         function handleEmailListClick(event) {
+            const otpBtn = event.target.closest('.email-otp-pill[data-otp-code]');
+            if (otpBtn) {
+                event.stopPropagation();
+                if (typeof copyVerificationCode === 'function') {
+                    copyVerificationCode(otpBtn.dataset.otpCode, event);
+                }
+                return;
+            }
+
+            const quickActionBtn = event.target.closest('[data-email-quick-action]');
+            if (quickActionBtn) {
+                event.stopPropagation();
+                const action = quickActionBtn.dataset.emailQuickAction;
+                const targetId = quickActionBtn.dataset.emailId || '';
+                const targetEmail = currentEmails.find(item => String(item.id) === String(targetId));
+                if (!targetEmail) return;
+                const targetFolder = currentFolder === 'all' ? (targetEmail.folder || 'inbox') : currentFolder;
+                if (action === 'markRead') {
+                    void requestMarkEmailsAsRead([{
+                        id: targetEmail.id,
+                        folder: targetFolder,
+                        id_mode: targetEmail.id_mode || ''
+                    }]);
+                } else if (action === 'delete') {
+                    if (isTempEmailGroup) {
+                        selectEmail(targetEmail.id, currentEmails.indexOf(targetEmail));
+                    } else {
+                        void (async () => {
+                            const ok = await showConfirmModal('确定要删除这封邮件吗？', { title: '删除邮件', confirmText: '删除', danger: true });
+                            if (!ok) return;
+                            await deleteEmails([{
+                                id: targetEmail.id,
+                                folder: targetFolder,
+                                id_mode: targetEmail.id_mode || ''
+                            }]);
+                        })();
+                    }
+                }
+                return;
+            }
+
             const checkboxWrapper = event.target.closest('.email-checkbox-wrapper[data-email-id]');
             if (checkboxWrapper) {
                 event.stopPropagation();
@@ -1011,6 +1152,7 @@
             }
             container.dataset.emailListClickBound = 'true';
             container.addEventListener('click', handleEmailListClick);
+            container.addEventListener('pointerenter', handleEmailListPointerOver, true);
         }
 
         function getSelectedEmailItems() {
@@ -1052,6 +1194,14 @@
 
             if (currentEmailDetail && normalizedIds.has(String(currentEmailDetail.id))) {
                 currentEmailDetail.is_read = isRead;
+            }
+
+            if (emailDetailCache.size > 0) {
+                emailDetailCache.forEach((cachedDetail) => {
+                    if (cachedDetail && normalizedIds.has(String(cachedDetail.id))) {
+                        cachedDetail.is_read = isRead;
+                    }
+                });
             }
         }
 
@@ -1313,6 +1463,7 @@
                     cacheValue.local_retention_count = Math.max(0, cacheValue.local_retention_count - normalizedIds.size);
                 }
             });
+            evictEmailDetailCacheIds(deletedIds, account);
         }
 
         async function deleteEmails(sourceItems) {
@@ -1389,6 +1540,164 @@
             }
         }
 
+        // ==================== 邮件详情内存缓存与静默预加载 ====================
+        const EMAIL_DETAIL_CACHE_MAX_SIZE = 80;
+        const emailDetailCache = new Map();
+        const emailDetailPrefetchInflight = new Map();
+        let topEmailsPrefetchTimer = null;
+        let hoverPrefetchTimer = null;
+        let lastHoverPrefetchKey = '';
+
+        function getEmailDetailCacheKey(account, folder, messageId, idMode = '') {
+            return `${String(account || '').trim().toLowerCase()}|${String(folder || 'inbox').trim().toLowerCase()}|${String(messageId || '')}|${String(idMode || '').trim().toLowerCase()}`;
+        }
+
+        function getCachedEmailDetail(cacheKey) {
+            if (!cacheKey || !emailDetailCache.has(cacheKey)) {
+                return null;
+            }
+            const value = emailDetailCache.get(cacheKey);
+            // LRU 刷新位置
+            emailDetailCache.delete(cacheKey);
+            emailDetailCache.set(cacheKey, value);
+            return value;
+        }
+
+        function setCachedEmailDetail(cacheKey, detail) {
+            if (!cacheKey || !detail) return;
+            if (emailDetailCache.has(cacheKey)) {
+                emailDetailCache.delete(cacheKey);
+            } else if (emailDetailCache.size >= EMAIL_DETAIL_CACHE_MAX_SIZE) {
+                const oldestKey = emailDetailCache.keys().next().value;
+                if (oldestKey !== undefined) {
+                    emailDetailCache.delete(oldestKey);
+                }
+            }
+            emailDetailCache.set(cacheKey, detail);
+        }
+
+        function clearEmailDetailCacheForAccount(account = currentAccount) {
+            const prefix = `${String(account || '').trim().toLowerCase()}|`;
+            if (prefix === '|') return;
+            Array.from(emailDetailCache.keys()).forEach((key) => {
+                if (key.startsWith(prefix)) {
+                    emailDetailCache.delete(key);
+                }
+            });
+        }
+
+        function evictEmailDetailCacheIds(deletedIds, account = currentAccount) {
+            const normalizedIds = new Set(Array.from(deletedIds || []).map(id => String(id)));
+            if (!normalizedIds.size) return;
+            const prefix = `${String(account || '').trim().toLowerCase()}|`;
+            Array.from(emailDetailCache.entries()).forEach(([key, detail]) => {
+                if (key.startsWith(prefix) && detail && normalizedIds.has(String(detail.id))) {
+                    emailDetailCache.delete(key);
+                }
+            });
+        }
+
+        function fetchEmailDetailPayload(account, messageId, requestFolder, selectedEmail = {}) {
+            const cacheKey = getEmailDetailCacheKey(account, requestFolder, messageId, selectedEmail?.id_mode || '');
+            const existingPromise = emailDetailPrefetchInflight.get(cacheKey);
+            if (existingPromise) {
+                return existingPromise;
+            }
+
+            const requestUrl = buildEmailDetailRequestUrl(messageId, requestFolder, selectedEmail);
+            const promise = fetchWithTimeout(
+                requestUrl,
+                {
+                    timeoutMs: EMAIL_DETAIL_REQUEST_TIMEOUT_MS,
+                    timeoutMessage: '加载邮件详情超时，请稍后重试'
+                }
+            ).then(response => response.json()).then(data => {
+                if (data && data.success && data.email) {
+                    const normalizedDetail = {
+                        ...data.email,
+                        folder: requestFolder,
+                        id_mode: data.email?.id_mode || selectedEmail?.id_mode || ''
+                    };
+                    setCachedEmailDetail(cacheKey, normalizedDetail);
+                }
+                return data;
+            }).finally(() => {
+                if (emailDetailPrefetchInflight.get(cacheKey) === promise) {
+                    emailDetailPrefetchInflight.delete(cacheKey);
+                }
+            });
+
+            emailDetailPrefetchInflight.set(cacheKey, promise);
+            return promise;
+        }
+
+        function prefetchEmailDetail(selectedEmail) {
+            if (!selectedEmail || !selectedEmail.id || isTempEmailGroup || !currentAccount || currentMethod === 'cloudflare-admin') {
+                return Promise.resolve();
+            }
+            const accountSnapshot = currentAccount;
+            const requestFolder = currentFolder === 'all'
+                ? (selectedEmail.folder || 'inbox')
+                : currentFolder;
+            const cacheKey = getEmailDetailCacheKey(accountSnapshot, requestFolder, selectedEmail.id, selectedEmail.id_mode || '');
+            if (emailDetailCache.has(cacheKey) || emailDetailPrefetchInflight.has(cacheKey)) {
+                return Promise.resolve();
+            }
+            return fetchEmailDetailPayload(accountSnapshot, selectedEmail.id, requestFolder, selectedEmail)
+                .catch(() => null);
+        }
+
+        function scheduleTopEmailsDetailPrefetch(emails) {
+            if (topEmailsPrefetchTimer) {
+                clearTimeout(topEmailsPrefetchTimer);
+                topEmailsPrefetchTimer = null;
+            }
+            if (isTempEmailGroup || !currentAccount || currentMethod === 'cloudflare-admin') {
+                return;
+            }
+            const candidates = Array.isArray(emails) ? emails.slice(0, 2) : [];
+            if (!candidates.length) {
+                return;
+            }
+            const accountSnapshot = currentAccount;
+            const folderSnapshot = currentFolder;
+            topEmailsPrefetchTimer = setTimeout(async () => {
+                topEmailsPrefetchTimer = null;
+                for (const item of candidates) {
+                    if (currentAccount !== accountSnapshot || currentFolder !== folderSnapshot || isTempEmailGroup) {
+                        return;
+                    }
+                    await prefetchEmailDetail(item);
+                }
+            }, 140);
+        }
+
+        function handleEmailListPointerOver(event) {
+            if (isTempEmailGroup || !currentAccount || currentMethod === 'cloudflare-admin') {
+                return;
+            }
+            const emailItem = event.target && typeof event.target.closest === 'function'
+                ? event.target.closest('.email-item[data-email-id]')
+                : null;
+            if (!emailItem) return;
+            const emailId = emailItem.dataset.emailId || '';
+            if (!emailId) return;
+            const hoverKey = `${currentAccount}|${currentFolder}|${emailId}`;
+            if (hoverKey === lastHoverPrefetchKey) return;
+            lastHoverPrefetchKey = hoverKey;
+
+            if (hoverPrefetchTimer) {
+                clearTimeout(hoverPrefetchTimer);
+            }
+            hoverPrefetchTimer = setTimeout(() => {
+                hoverPrefetchTimer = null;
+                const targetEmail = currentEmails.find(item => String(item.id) === String(emailId));
+                if (targetEmail) {
+                    void prefetchEmailDetail(targetEmail);
+                }
+            }, 90);
+        }
+
         // 选择邮件
         async function selectEmail(messageId, index) {
             currentEmailId = messageId;
@@ -1396,6 +1705,7 @@
             const requestFolder = currentFolder === 'all'
                 ? (selectedEmail?.folder || 'inbox')
                 : currentFolder;
+            const cacheKey = getEmailDetailCacheKey(currentAccount, requestFolder, messageId, selectedEmail?.id_mode || '');
             const modalTitle = document.getElementById('emailDetailModalTitle');
             if (modalTitle) {
                 modalTitle.textContent = selectedEmail?.subject || '邮件详情';
@@ -1404,8 +1714,6 @@
             document.querySelectorAll('.email-item').forEach((item, i) => {
                 item.classList.toggle('active', i === index);
             });
-
-            // 这里不重置 currentEmailDetail，等到 fetch 成功后再设置
 
             // 重置信任模式
             const trustCheckbox = document.getElementById('trustEmailCheckbox');
@@ -1419,23 +1727,31 @@
             if (deleteBtn) deleteBtn.style.display = '';
             showMobileEmailDetail();
 
-            // 加载邮件详情
+            const detailRequestSeq = (window._emailDetailRequestSeq = (window._emailDetailRequestSeq || 0) + 1);
+            const cachedDetail = getCachedEmailDetail(cacheKey);
+            if (cachedDetail) {
+                currentEmailDetail = {
+                    ...cachedDetail,
+                    folder: requestFolder,
+                    id_mode: cachedDetail.id_mode || selectedEmail?.id_mode || ''
+                };
+                renderEmailDetail(currentEmailDetail);
+                if (selectedEmail?.is_read === false) {
+                    void requestMarkEmailsAsRead([{
+                        id: messageId,
+                        folder: requestFolder,
+                        id_mode: selectedEmail.id_mode || ''
+                    }], { silent: true });
+                }
+                return;
+            }
+
+            // 加载邮件详情（若已有悬停/首封预加载请求在途，直接复用）
             const container = document.getElementById('emailDetail');
             container.innerHTML = '<div class="loading"><div class="loading-spinner"></div></div>';
-            const detailRequestSeq = (window._emailDetailRequestSeq = (window._emailDetailRequestSeq || 0) + 1);
 
             try {
-                const response = await fetchWithTimeout(
-                    buildEmailDetailRequestUrl(messageId, requestFolder, selectedEmail),
-                    {
-                        timeoutMs: EMAIL_DETAIL_REQUEST_TIMEOUT_MS,
-                        timeoutMessage: '加载邮件详情超时，请稍后重试'
-                    }
-                );
-                if (detailRequestSeq !== window._emailDetailRequestSeq) {
-                    return;
-                }
-                const data = await response.json();
+                const data = await fetchEmailDetailPayload(currentAccount, messageId, requestFolder, selectedEmail);
                 if (detailRequestSeq !== window._emailDetailRequestSeq) {
                     return;
                 }
@@ -1446,6 +1762,7 @@
                         folder: requestFolder,
                         id_mode: data.email?.id_mode || selectedEmail?.id_mode || ''
                     };
+                    setCachedEmailDetail(cacheKey, currentEmailDetail);
                     renderEmailDetail(currentEmailDetail);
                     if (selectedEmail?.is_read === false) {
                         void requestMarkEmailsAsRead([{
@@ -1537,10 +1854,26 @@
                 </div>
             `;
 
+            const detailOtpCode = typeof extractVerificationCode === 'function'
+                ? extractVerificationCode(email.subject, email.body || email.body_preview || '')
+                : '';
+            const otpBannerHtml = detailOtpCode
+                ? `
+                <div class="email-detail-otp-banner">
+                    <div class="email-detail-otp-banner__info">
+                        <span class="email-detail-otp-banner__label">检测到验证码</span>
+                        <span class="email-detail-otp-banner__code">${escapeHtml(detailOtpCode)}</span>
+                    </div>
+                    <button type="button" class="email-detail-otp-banner__btn" onclick="copyVerificationCode('${escapeJs(detailOtpCode)}', event)">复制验证码</button>
+                </div>
+                `
+                : '';
+
             const detailHeader = compactMobileMeta
                 ? `
                 <div class="email-detail-header email-detail-header--compact">
                     <div class="email-detail-subject">${escapeHtml(email.subject || '无主题')}</div>
+                    ${otpBannerHtml}
                     <div class="email-detail-meta-inline">
                         <span class="email-detail-meta-inline__from">${escapeHtml(email.from || '未知发件人')}</span>
                         <span class="email-detail-meta-inline__dot"></span>
@@ -1557,6 +1890,7 @@
                 : `
                 <div class="email-detail-header">
                     <div class="email-detail-subject">${escapeHtml(email.subject || '无主题')}</div>
+                    ${otpBannerHtml}
                     <div class="email-detail-meta">
                         ${detailMetaRows}
                     </div>
@@ -1564,10 +1898,12 @@
                 `;
 
             container.innerHTML = `
-                ${detailHeader}
-                <div class="email-detail-body">
-                    ${renderAttachmentSection(email)}
-                    ${bodyContent}
+                <div class="email-detail-container">
+                    ${detailHeader}
+                    <div class="email-detail-body">
+                        ${renderAttachmentSection(email)}
+                        ${bodyContent}
+                    </div>
                 </div>
             `;
 
@@ -1950,6 +2286,7 @@
                 } else {
                     // 清除当前缓存并强制刷新
                     invalidateEmailListCache(currentAccount, currentFolder);
+                    clearEmailDetailCacheForAccount(currentAccount);
                     loadEmails(currentAccount, true);
                 }
             } else {

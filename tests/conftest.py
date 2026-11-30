@@ -4,6 +4,7 @@ import shutil
 import sys
 import tempfile
 from pathlib import Path
+import pytest
 
 
 SMOKE_TEST_FILES = {
@@ -52,3 +53,14 @@ _test_root.mkdir(parents=True, exist_ok=True)
 _temp_dir = tempfile.mkdtemp(prefix='pytest-', dir=_test_root)
 os.environ['DATABASE_PATH'] = os.path.join(_temp_dir, 'test.db')
 atexit.register(shutil.rmtree, _temp_dir, ignore_errors=True)
+
+
+@pytest.fixture(autouse=True)
+def _reset_mail_runtime_caches():
+    mod = sys.modules.get('email_management')
+    if mod is not None and hasattr(mod, 'clear_mail_runtime_caches'):
+        mod.clear_mail_runtime_caches()
+    yield
+    mod = sys.modules.get('email_management')
+    if mod is not None and hasattr(mod, 'clear_mail_runtime_caches'):
+        mod.clear_mail_runtime_caches()

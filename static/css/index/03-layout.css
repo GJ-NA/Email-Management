@@ -1,9 +1,10 @@
-        /* 主容器 */
+        /* 主容器：四栏流畅工作台 */
         .main-container {
             display: flex;
-            margin-top: 56px;
-            height: calc(100vh - 56px);
+            margin-top: var(--navbar-height);
+            height: calc(100vh - var(--navbar-height));
             min-height: 0;
+            background: var(--skin-app-bg);
         }
 
         .mobile-quickbar {
@@ -12,45 +13,36 @@
 
         .mobile-quickbar-btn {
             min-width: 0;
-            padding: 10px 12px;
+            padding: 8px 10px;
             border: 1px solid var(--skin-border);
-            border-radius: 14px;
+            border-radius: 10px;
             background: var(--skin-surface);
             color: var(--skin-text);
             display: flex;
             flex-direction: column;
             align-items: flex-start;
-            gap: 4px;
+            gap: 2px;
             text-align: left;
             cursor: pointer;
-            transition: border-color 0.15s, background-color 0.15s, box-shadow 0.15s, transform 0.15s;
-        }
-
-        .mobile-quickbar-btn:hover {
-            border-color: #cbd5e1;
-            background: var(--skin-surface-soft);
-            box-shadow: 0 8px 18px var(--skin-shadow);
-            transform: translateY(-1px);
+            transition: border-color 0.15s, background-color 0.15s;
         }
 
         .mobile-quickbar-btn.is-active {
-            border-color: #c7d2fe;
-            background: #eef2ff;
-            box-shadow: 0 10px 22px rgba(67, 56, 202, 0.12);
+            border-color: var(--skin-accent-border);
+            background: var(--skin-accent-soft);
         }
 
         .mobile-quickbar-label {
-            font-size: 11px;
-            color: #64748b;
-            font-weight: 700;
-            letter-spacing: 0.04em;
-            text-transform: uppercase;
+            font-size: 10.5px;
+            color: var(--skin-text-soft);
+            font-weight: 600;
+            letter-spacing: 0.03em;
         }
 
         .mobile-quickbar-value {
             width: 100%;
-            font-size: 13px;
-            color: #111827;
+            font-size: 12.5px;
+            color: var(--skin-text);
             font-weight: 600;
             overflow: hidden;
             text-overflow: ellipsis;
@@ -61,16 +53,16 @@
             display: none;
         }
 
-        /* 分组面板 */
+        /* 分组侧栏 */
         .group-panel {
-            width: 200px;
+            width: 224px;
             background-color: var(--skin-surface-muted);
             border-right: 1px solid var(--skin-border);
             display: flex;
             flex-direction: column;
             flex-shrink: 0;
             min-height: 0;
-            transition: width 0.25s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.25s cubic-bezier(0.4, 0, 0.2, 1), border-right-color 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+            transition: width 0.22s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.2s ease, border-right-color 0.2s ease;
             overflow: hidden;
         }
 
@@ -86,113 +78,106 @@
         }
 
         .panel-header {
-            padding: 0 16px;
-            height: 52px;
+            padding: 0 12px 0 14px;
+            height: 46px;
             border-bottom: 1px solid var(--skin-border);
             display: flex;
             justify-content: space-between;
             align-items: center;
+            flex-shrink: 0;
+        }
+
+        .panel-header-actions {
+            display: flex;
+            align-items: center;
+            gap: 4px;
         }
 
         .panel-title {
-            font-size: 14px;
-            font-weight: 600;
-            color: var(--skin-text);
+            font-size: 12.5px;
+            font-weight: 650;
+            letter-spacing: 0.03em;
+            color: var(--skin-text-muted);
         }
 
         .panel-action-btn {
-            width: 34px;
-            height: 34px;
+            width: 28px;
+            height: 28px;
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            background: var(--skin-surface);
-            border: 1px solid var(--skin-border);
-            color: var(--skin-text-soft);
+            background: transparent;
+            border: 1px solid transparent;
+            color: var(--skin-text-muted);
             cursor: pointer;
-            font-size: 16px;
+            font-size: 14px;
             padding: 0;
-            border-radius: 10px;
+            border-radius: 7px;
             line-height: 1;
-            transition: transform 0.15s, box-shadow 0.15s, background-color 0.15s, border-color 0.15s, color 0.15s;
+            transition: background-color 0.14s, border-color 0.14s, color 0.14s;
         }
 
         .panel-action-btn:hover {
-            background-color: var(--skin-surface-soft);
-            border-color: var(--skin-border-strong);
-            color: var(--skin-primary-hover);
-            transform: translateY(-1px);
-            box-shadow: 0 4px 12px var(--skin-shadow);
+            background-color: var(--skin-surface-hover);
+            border-color: var(--skin-border);
+            color: var(--skin-text);
         }
 
-        .spinning svg {
-            animation: spin-anim 1s linear infinite;
-        }
-
-        @keyframes spin-anim {
-            from {
-                transform: rotate(0deg);
-            }
-            to {
-                transform: rotate(360deg);
-            }
-        }
-
-        .panel-action-btn svg {
-            width: 16px;
-            height: 16px;
-        }
-
-        .panel-action-btn-accent {
+        .panel-action-btn.active,
+        .panel-action-btn[aria-pressed="true"] {
             background-color: var(--skin-accent-soft);
             border-color: var(--skin-accent-border);
             color: var(--skin-accent);
         }
 
-        .panel-action-btn-accent:hover {
-            background-color: var(--skin-accent);
+        .panel-action-btn-primary {
+            background: var(--skin-accent);
             border-color: var(--skin-accent);
             color: #ffffff;
         }
 
-        .panel-action-btn-primary {
-            background: var(--skin-primary);
-            border-color: var(--skin-primary);
-            color: var(--skin-primary-text);
-        }
-
         .panel-action-btn-primary:hover {
-            background: var(--skin-primary-hover);
-            border-color: var(--skin-primary-hover);
-            color: var(--skin-primary-text);
+            background: var(--skin-accent-hover);
+            border-color: var(--skin-accent-hover);
+            color: #ffffff;
         }
 
+        .spinning svg {
+            animation: spin-anim 0.85s linear infinite;
+        }
+
+        @keyframes spin-anim {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+
+        .panel-action-btn svg {
+            width: 15px;
+            height: 15px;
+        }
+
+        /* 分组列表 */
         .group-list {
             flex: 1;
             overflow-y: auto;
             min-height: 0;
+            padding: 6px;
             -webkit-overflow-scrolling: touch;
             overscroll-behavior: contain;
         }
 
         .group-item {
-            padding: 10px 16px 10px 10px;
+            padding: 7px 8px;
+            margin-bottom: 2px;
+            border-radius: 8px;
             cursor: pointer;
-            transition: background-color 0.15s;
-            border-left: 3px solid transparent;
+            transition: background-color 0.14s, color 0.14s;
+            border-left: none;
         }
 
-        .group-item.level-1 {
-            padding-left: 10px;
-        }
-
-        .group-item.level-2 {
-            padding-left: 22px;
-        }
-
-        .group-item.level-3 {
-            padding-left: 34px;
-        }
+        .group-item.level-1 { padding-left: 6px; }
+        .group-item.level-2 { padding-left: 18px; }
+        .group-item.level-3 { padding-left: 30px; }
 
         .group-item.draggable {
             cursor: grab;
@@ -202,24 +187,24 @@
         .group-item.dragging {
             opacity: 0.45;
             cursor: grabbing;
-            box-shadow: 0 10px 24px rgba(0, 0, 0, 0.18);
+            box-shadow: 0 10px 24px var(--skin-shadow);
         }
 
         .group-placeholder {
-            margin: 6px 12px;
-            border: 2px dashed #1a1a1a;
-            border-radius: 10px;
-            background-color: rgba(26, 26, 26, 0.05);
+            margin: 4px 6px;
+            border: 1.5px dashed var(--skin-accent);
+            border-radius: 8px;
+            background-color: var(--skin-accent-soft);
         }
 
         .group-item.drop-target {
-            border-color: #2563eb;
-            background-color: #eff6ff;
+            outline: 1.5px solid var(--skin-accent);
+            background-color: var(--skin-accent-soft);
         }
 
         .group-item.drop-rejected {
-            border-color: #dc2626;
-            background-color: #fef2f2;
+            outline: 1.5px solid var(--skin-danger);
+            background-color: var(--skin-danger-soft);
         }
 
         .group-item:hover {
@@ -227,26 +212,31 @@
         }
 
         .group-item.active {
-            background-color: var(--skin-surface-hover);
-            border-left-color: var(--skin-primary);
+            background-color: var(--skin-surface-active);
+        }
+
+        .group-item.active .group-name {
+            color: var(--skin-accent);
+            font-weight: 600;
         }
 
         .group-row-1 {
             display: flex;
             align-items: center;
-            gap: 10px;
+            gap: 6px;
+            min-width: 0;
             position: relative;
         }
 
         .group-row-1:not(:last-child) {
-            margin-bottom: 6px;
+            margin-bottom: 4px;
         }
 
         .group-toggle,
         .group-toggle-spacer {
-            width: 16px;
-            height: 16px;
-            flex: 0 0 16px;
+            width: 14px;
+            height: 14px;
+            flex: 0 0 14px;
         }
 
         .group-toggle {
@@ -256,15 +246,15 @@
             padding: 0;
             border: 0;
             background: transparent;
-            color: #64748b;
+            color: var(--skin-text-soft);
             cursor: pointer;
-            font-size: 13px;
+            font-size: 12px;
             line-height: 1;
             transition: transform 0.15s, color 0.15s;
         }
 
         .group-toggle:hover {
-            color: #111827;
+            color: var(--skin-text);
         }
 
         .group-toggle.collapsed {
@@ -272,19 +262,20 @@
         }
 
         .group-color {
-            width: 10px;
-            height: 10px;
-            border-radius: 3px;
+            width: 8px;
+            height: 8px;
+            border-radius: 999px;
             flex-shrink: 0;
         }
 
         .group-name {
-            font-size: 14px;
+            font-size: 13px;
             font-weight: 500;
-            color: #1a1a1a;
+            color: var(--skin-text);
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
+            min-width: 0;
             flex: 1;
         }
 
@@ -292,8 +283,8 @@
             display: flex;
             align-items: center;
             justify-content: space-between;
-            padding-left: 20px;
-            gap: 8px;
+            padding-left: 22px;
+            gap: 6px;
         }
 
         .group-meta {
@@ -301,83 +292,77 @@
             align-items: center;
             gap: 6px;
             min-width: 0;
-            flex-wrap: wrap;
         }
 
         .group-count {
-            font-size: 12px;
-            color: #999;
-            background-color: #f0f0f0;
-            padding: 2px 8px;
-            border-radius: 10px;
-            transition: opacity 0.15s;
-        }
-
-        .group-item.active .group-count {
-            background-color: #d8d8d8;
-        }
-
-        .group-item:has(.group-action-btn):hover .group-count {
-            opacity: 0;
-        }
-
-        .group-id-badge {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            padding: 2px 8px;
-            border-radius: 999px;
-            border: 1px solid #dbe3ee;
-            background: #f8fafc;
-            color: #475569;
             font-size: 11px;
             font-weight: 600;
-            letter-spacing: 0.02em;
-            white-space: nowrap;
+            color: var(--skin-text-soft);
+            background: var(--skin-surface-soft);
+            padding: 1px 6px;
+            border-radius: 999px;
+            font-variant-numeric: tabular-nums;
             flex-shrink: 0;
         }
 
-        .group-item.active .group-id-badge {
-            background: #eef2ff;
-            border-color: #c7d2fe;
-            color: #3730a3;
+        .group-item.active .group-count {
+            background: var(--skin-surface);
+            color: var(--skin-accent);
+        }
+
+        .group-id-badge {
+            font-size: 10.5px;
+            color: var(--skin-text-soft);
+            background: var(--skin-surface-soft);
+            border: 1px solid var(--skin-border);
+            padding: 0 5px;
+            border-radius: 4px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
         }
 
         .group-actions {
-            position: absolute;
-            right: 0;
-            top: 50%;
-            transform: translateY(-50%);
-            display: flex;
-            gap: 4px;
-            opacity: 0;
-            pointer-events: none;
-            transition: opacity 0.15s;
-            background-color: inherit;
-            padding-left: 8px;
+            display: none;
+            align-items: center;
+            gap: 2px;
+            flex-shrink: 0;
         }
 
-        .group-item:hover .group-actions {
-            opacity: 1;
-            pointer-events: auto;
+        .group-item.has-actions:hover .group-count,
+        .group-item.has-actions:focus-within .group-count {
+            display: none;
+        }
+
+        .group-item.has-actions:hover .group-actions,
+        .group-item.has-actions:focus-within .group-actions {
+            display: inline-flex;
         }
 
         .group-action-btn {
-            background: none;
+            width: 22px;
+            height: 22px;
             border: none;
-            color: #999;
+            border-radius: 5px;
+            background: transparent;
+            color: var(--skin-text-muted);
             cursor: pointer;
-            padding: 2px 6px;
-            font-size: 12px;
-            border-radius: 4px;
+            padding: 0;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            transition: background-color 0.12s, color 0.12s;
+        }
+
+        .group-action-btn svg {
+            width: 13px;
+            height: 13px;
         }
 
         .group-action-btn:hover {
-            background-color: #e0e0e0;
-            color: #666;
+            background: var(--skin-surface);
+            color: var(--skin-text);
         }
 
-        .group-action-btn:disabled {
-            opacity: 0.35;
-            cursor: not-allowed;
+        .group-action-btn.delete:hover {
+            background: var(--skin-danger-soft);
+            color: var(--skin-danger);
         }

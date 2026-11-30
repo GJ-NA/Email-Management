@@ -379,22 +379,6 @@
             showExportVerifyModal();
         }
 
-        function startUploadAccountExport(accountIds) {
-            const normalizedIds = Array.from(new Set((accountIds || [])
-                .map(id => parseInt(id, 10))
-                .filter(Number.isFinite)));
-
-            if (!normalizedIds.length) {
-                showToast('请先选择要导出的账号', 'error');
-                return;
-            }
-
-            pendingExportGroupIds = [];
-            pendingExportAccountIds = [];
-            pendingExportUploadAccountIds = normalizedIds;
-            showExportVerifyModal();
-        }
-
         // 显示导出密码确认对话框
         function showExportVerifyModal() {
             showModal('exportVerifyModal');

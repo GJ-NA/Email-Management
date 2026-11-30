@@ -96,20 +96,6 @@ class AuditFixesBackendTests(unittest.TestCase):
         self.assertTrue(row['imap_password'].startswith('enc:'))
         self.assertEqual(email_management.decrypt_data(row['imap_password']), 'plain-imap-secret')
 
-    def test_git_skin_url_rejects_local_and_ext_schemes(self):
-        for bad_url in ('file:///etc/passwd', 'ext::sh -c id', '/tmp/local-repo', 'ftp://example.com/repo.git'):
-            with self.assertRaises(email_management.SkinValidationError):
-                email_management.normalize_git_skin_url(bad_url)
-
-        self.assertEqual(
-            email_management.normalize_git_skin_url('https://github.com/example/skin.git'),
-            'https://github.com/example/skin.git',
-        )
-        self.assertEqual(
-            email_management.normalize_git_skin_url('git@github.com:example/skin.git'),
-            'git@github.com:example/skin.git',
-        )
-
     def test_pop3_verify_statuses_included_in_filter_clauses(self):
         ok_clause, ok_params = email_management.build_account_verify_status_filter_clause('email_ok')
         self.assertIn('pop3_password_ok', ok_clause)
@@ -181,46 +167,53 @@ class AuditFixesBackendTests(unittest.TestCase):
             )
         self.assertEqual(captured['config'].get('api_key', ''), 'super-secret-ai-key')
 
-    def test_duckmail_empty_html_list_does_not_crash(self):
-        with self.app.app_context():
-            email_management.add_temp_email(
-                'duck@example.com',
-                provider='duckmail',
-                duckmail_token='tok',
-                duckmail_password='pwd',
-            )
-        fake_messages = [{
-            'id': 'dm-1',
-            'from': {'address': 'a@b.com'},
-            'subject': 'Empty HTML list',
-            'text': 'hello',
-            'html': [],
-            'createdAt': '2026-08-01T00:00:00Z',
-        }]
-        with patch.object(email_management, 'get_duckmail_token_for_email', return_value='tok'), \
-             patch.object(email_management, 'duckmail_get_messages', return_value=fake_messages):
-            response = self.client.get('/api/temp-emails/duck@example.com/messages')
-        self.assertEqual(response.status_code, 200)
-        payload = response.get_json()
-        self.assertTrue(payload['success'])
-        self.assertEqual(payload['count'], 1)
+    def test_gptmail_and_duckmail_removed_returns_400_and_404(self):
+        domains_resp = self.client.get('/api/duckmail/domains')
+        self.assertEqual(domains_resp.status_code, 404)
 
-    def test_temp_email_import_applies_tags_for_gptmail_and_duckmail(self):
+        for provider in ('gptmail', 'duckmail'):
+            gen_resp = self.client.post('/api/temp-emails/generate', json={'provider': provider})
+            self.assertEqual(gen_resp.status_code, 400)
+            self.assertFalse(gen_resp.get_json()['success'])
+
+            imp_resp = self.client.post(
+                '/api/temp-emails/import',
+                json={'provider': provider, 'account_string': f'test-{provider}@example.com'},
+            )
+            self.assertEqual(imp_resp.status_code, 400)
+            self.assertFalse(imp_resp.get_json()['success'])
+
+        settings_resp = self.client.get('/api/settings')
+        self.assertEqual(settings_resp.status_code, 200)
+        settings = settings_resp.get_json()['settings']
+        self.assertNotIn('gptmail_api_key', settings)
+        self.assertNotIn('duckmail_base_url', settings)
+        self.assertNotIn('duckmail_api_key', settings)
+
+    def test_temp_email_import_applies_tags_for_cloudflare(self):
         with self.app.app_context():
             tag_id = email_management.add_tag('temp-tag', '#2563eb')
-
-        gpt_resp = self.client.post(
-            '/api/temp-emails/import',
-            json={'provider': 'gptmail', 'account_string': 'gpt-tagged@example.com', 'tag_ids': [tag_id]},
-        )
-        self.assertTrue(gpt_resp.get_json()['success'])
-
-        with patch.object(email_management, 'duckmail_get_token', return_value={'token': 't'}):
-            duck_resp = self.client.post(
-                '/api/temp-emails/import',
-                json={'provider': 'duckmail', 'account_string': 'duck-tagged@example.com----pass123', 'tag_ids': [tag_id]},
+            channel_id, error = email_management.create_cloudflare_channel(
+                name='cf-tag-test',
+                worker_domain='worker.example.workers.dev',
+                email_domains='example.com',
+                admin_password='secret',
+                enabled=True,
+                is_default=True,
             )
-        self.assertTrue(duck_resp.get_json()['success'])
+            self.assertIsNone(error)
+
+        cf_resp = self.client.post(
+            '/api/temp-emails/import',
+            json={
+                'provider': 'cloudflare',
+                'cloudflare_channel_id': channel_id,
+                'account_string': 'cf-tagged@example.com',
+                'tag_ids': [tag_id],
+            },
+        )
+        self.assertEqual(cf_resp.status_code, 200)
+        self.assertTrue(cf_resp.get_json()['success'])
 
         with self.app.app_context():
             db = email_management.get_db()
@@ -232,8 +225,7 @@ class AuditFixesBackendTests(unittest.TestCase):
                 '''
             ).fetchall()
         tagged = {(row['email'], row['tag_id']) for row in rows}
-        self.assertIn(('gpt-tagged@example.com', tag_id), tagged)
-        self.assertIn(('duck-tagged@example.com', tag_id), tagged)
+        self.assertIn(('cf-tagged@example.com', tag_id), tagged)
 
     def test_graph_urls_encode_message_and_attachment_ids(self):
         captured_urls = []
@@ -260,80 +252,6 @@ class AuditFixesBackendTests(unittest.TestCase):
             self.assertNotIn('a/b', url)
             self.assertNotIn('att/1', url)
             self.assertIn('a%2Fb', url)
-
-    def test_scheduler_keeps_forwarding_active_when_token_refresh_disabled(self):
-        class FakeScheduler:
-            def __init__(self, timezone=None):
-                self.timezone = timezone
-                self.jobs = []
-                self.started = False
-            def add_job(self, func=None, trigger=None, **kwargs):
-                self.jobs.append({'func': func, 'trigger': trigger, **kwargs})
-            def start(self):
-                self.started = True
-            def shutdown(self, wait=True):
-                self.started = False
-
-        with self.app.app_context():
-            email_management.set_setting('enable_scheduled_refresh', 'false')
-            email_management.set_setting('forwarding_enabled', 'true')
-        email_management.shutdown_scheduler()
-        try:
-            with patch('apscheduler.schedulers.background.BackgroundScheduler', FakeScheduler), \
-                 patch('apscheduler.triggers.cron.CronTrigger', side_effect=lambda **k: k), \
-                 patch('apscheduler.triggers.interval.IntervalTrigger', side_effect=lambda **k: k), \
-                 patch('atexit.register'), \
-                 patch('builtins.print'):
-                scheduler = email_management.init_scheduler()
-            self.assertIsNotNone(scheduler)
-            job_ids = {job['id'] for job in scheduler.jobs}
-            self.assertNotIn('token_refresh', job_ids)
-            self.assertIn('forward_mail', job_ids)
-        finally:
-            email_management.shutdown_scheduler()
-            with self.app.app_context():
-                email_management.set_setting('enable_scheduled_refresh', 'true')
-
-    def test_fetch_forward_detail_supports_outlook_oauth_imap_fallback(self):
-        account = {
-            'email': 'imap-only@outlook.com',
-            'client_id': 'cid',
-            'refresh_token': 'rt',
-            'account_type': 'outlook',
-            'provider': 'outlook',
-            'authorizationtype': 'imap',
-            'group_id': 1,
-            'proxy_url': '',
-            'fallback_proxy_url_1': '',
-            'fallback_proxy_url_2': '',
-        }
-        with self.app.app_context():
-            with patch.object(
-                email_management,
-                'get_email_detail_imap_result',
-                return_value={'success': True, 'email': {'id': '42', 'subject': 'Via IMAP'}},
-            ) as imap_mock, patch.object(email_management, 'get_email_detail_graph') as graph_mock:
-                detail = email_management.fetch_forward_detail(account, '42', 'inbox', 'uid')
-
-        self.assertEqual(detail['subject'], 'Via IMAP')
-        imap_mock.assert_called_once()
-        graph_mock.assert_not_called()
-
-    def test_read_watchtower_logs_uses_docker_api_request_with_version_upgrade(self):
-        config = {
-            'socket_path': '/var/run/docker.sock',
-            'api_version': 'v1.41',
-            'timeout_seconds': 15,
-        }
-        with patch.object(
-            email_management,
-            '_docker_api_request',
-            return_value=(200, 'Session done Failed=0 Scanned=1 Updated=1'),
-        ) as req_mock:
-            logs = email_management._read_watchtower_logs(config, 'cid-123')
-
-        self.assertIn('Updated=1', logs)
-        req_mock.assert_called_once()
 
     def test_revoked_share_page_hides_account_email(self):
         with self.app.app_context():
@@ -365,37 +283,6 @@ class AuditFixesBackendTests(unittest.TestCase):
         self.assertEqual(len(loaded), 1)
         self.assertEqual(loaded[0]['proxy_url'], 'socks5h://pool.alicesmith:pass@127.0.0.1:1080')
         self.assertTrue(loaded[0]['_proxy_resolved'])
-
-    def test_graph_oauth_task_passes_mode_to_token_validation_and_prunes_stale(self):
-        with email_management.GRAPH_OAUTH_TASKS_LOCK:
-            email_management.GRAPH_OAUTH_TASKS['stale-task'] = {
-                'account_id': 1,
-                'mode': 'graph',
-                'created_at': time.time() - email_management.GRAPH_OAUTH_TASK_TTL_SECONDS - 10,
-            }
-            email_management.prune_graph_oauth_tasks_locked()
-            self.assertNotIn('stale-task', email_management.GRAPH_OAUTH_TASKS)
-
-    def test_upload_export_join_is_case_insensitive(self):
-        with self.app.app_context():
-            email_management.add_account('caseuser@outlook.com', 'pwd', 'cid-case', 'rt-case', group_id=1)
-            db = email_management.get_db()
-            cursor = db.execute(
-                'INSERT INTO outlook_upload_accounts (email, password, is_authorized) VALUES (?, ?, 1)',
-                ('CaseUser@Outlook.com', email_management.encrypt_data('upload-pwd')),
-            )
-            upload_id = int(cursor.lastrowid)
-            db.commit()
-
-        token = 'test-verify-tok'
-        email_management.export_verify_tokens[token] = {'expires': time.time() + 300}
-        resp = self.client.post(
-            '/api/outlook-upload-accounts/export-selected',
-            json={'account_ids': [upload_id], 'verify_token': token},
-        )
-        self.assertEqual(resp.status_code, 200)
-        text = resp.get_data(as_text=True)
-        self.assertIn('cid-case----rt-case', text)
 
     def test_validate_outbound_host_and_url_ssrf_guard(self):
         # Always reject malformed hosts and non-http(s) schemes regardless of env flag
@@ -480,15 +367,6 @@ class AuditFixesFrontendContractsTests(unittest.TestCase):
         self.assertIn(".replace(/</g, '\\\\u003c')", core_js)
         self.assertIn(".replace(/&/g, '\\\\u0026')", core_js)
 
-    def test_inline_onclick_handlers_use_escape_js_instead_of_escape_html(self):
-        groups_js = (ROOT_DIR / 'static' / 'js' / 'index' / '02-groups.js').read_text(encoding='utf-8')
-        shares_js = (ROOT_DIR / 'static' / 'js' / 'index' / '11-email-shares.js').read_text(encoding='utf-8')
-        upload_js = (ROOT_DIR / 'static' / 'js' / 'index' / '12-outlook-upload-accounts.js').read_text(encoding='utf-8')
-        self.assertIn("handleRemoveAccountTag(event, ${Number(accountId)}, ${Number(tag.id)}, '${escapeJs(tag.name)}')", groups_js)
-        self.assertNotIn("copyEmailShareUrl('${escapeHtml(", shares_js)
-        self.assertIn("copyEmailShareUrl('${escapeJs(share.share_url || '')}')", shares_js)
-        self.assertIn("enterRowEditMode(${Number(itemId)}, '${escapeJs(itemEmail)}', '${escapeJs(itemRemark)}')", upload_js)
-
     def test_verify_js_counts_pop3_password_ok_as_success(self):
         verify_js = (ROOT_DIR / 'static' / 'js' / 'index' / '13-verify.js').read_text(encoding='utf-8')
         self.assertIn("'pop3_password_ok'", verify_js)
@@ -535,18 +413,217 @@ class AuditFixesFrontendContractsTests(unittest.TestCase):
         env_example = (ROOT_DIR / '.env.example').read_text(encoding='utf-8')
         self.assertIn('SESSION_COOKIE_SECURE', env_example)
         self.assertIn('BLOCK_PRIVATE_OUTBOUND_HOSTS', env_example)
+    def test_inline_onclick_handlers_use_escape_js_instead_of_escape_html(self):
+        groups_js = (ROOT_DIR / 'static' / 'js' / 'index' / '02-groups.js').read_text(encoding='utf-8')
+        shares_js = (ROOT_DIR / 'static' / 'js' / 'index' / '11-email-shares.js').read_text(encoding='utf-8')
+        self.assertIn("handleRemoveAccountTag(event, ${Number(accountId)}, ${Number(tag.id)}, '${escapeJs(tag.name)}')", groups_js)
+        self.assertNotIn("copyEmailShareUrl('${escapeHtml(", shares_js)
+        self.assertIn("copyEmailShareUrl('${escapeJs(share.share_url || '')}')", shares_js)
 
-    def test_docker_update_uses_custom_confirm_modal_and_extension_drops_tabs_api(self):
-        core_js = (ROOT_DIR / 'static' / 'js' / 'index' / '01-core.js').read_text(encoding='utf-8')
-        start = core_js.index('async function startDockerUpdate()')
-        end = core_js.index('function applyVersionStatus', start)
-        fn_body = core_js[start:end]
-        self.assertIn('showConfirmModal(', fn_body)
-        self.assertNotIn('window.confirm(', fn_body)
-
+    def test_extension_drops_undeclared_tabs_api(self):
         api_client = (ROOT_DIR / 'browser-extension' / 'api-client.js').read_text(encoding='utf-8')
         self.assertNotIn('chrome.tabs', api_client)
         self.assertNotIn('openConsoleWithLoginPage', api_client)
+
+    def test_modern_workbench_split_pane_theme_and_ux_features(self):
+        index_html = (ROOT_DIR / 'templates' / 'index.html').read_text(encoding='utf-8')
+        layout_html = (ROOT_DIR / 'templates' / 'partials' / 'index' / 'layout.html').read_text(encoding='utf-8')
+        utils_js = (ROOT_DIR / 'static' / 'js' / 'index' / '06-utils-oauth.js').read_text(encoding='utf-8')
+        emails_js = (ROOT_DIR / 'static' / 'js' / 'index' / '05-emails.js').read_text(encoding='utf-8')
+
+        # Inline split-pane reading view (no blocking emailDetailModal)
+        self.assertNotIn('id="emailDetailModal"', index_html)
+        self.assertNotIn('activeSkinStylesheet', index_html)
+        self.assertIn('id="emailDetailPanel"', layout_html)
+        self.assertIn('id="emailDetailBackBtn"', layout_html)
+
+        # Dual theme toggle
+        self.assertIn('id="themeToggleBtn"', layout_html)
+        self.assertIn('onclick="toggleTheme()"', layout_html)
+
+        # Instant email list search & unread filter
+        self.assertIn('id="emailListSearchInput"', layout_html)
+        self.assertIn('id="emailUnreadFilterBtn"', layout_html)
+        self.assertIn('function toggleEmailUnreadFilter()', emails_js)
+        self.assertIn('email-hover-actions', emails_js)
+
+        # Command palette & keyboard shortcuts
+        self.assertIn('id="commandPaletteModal"', index_html)
+        self.assertIn('id="commandPaletteBtn"', layout_html)
+        self.assertIn('function openCommandPalette()', utils_js)
+        self.assertIn('navigateVisibleEmailByDelta', utils_js)
+
+        # OTP extraction & one-click copy in list & detail
+        self.assertIn('function extractVerificationCode(', utils_js)
+        self.assertIn('email-otp-pill', emails_js)
+        self.assertIn('email-detail-otp-banner', emails_js)
+
+    def test_otp_extraction_runtime_accuracy(self):
+        import subprocess
+        utils_js = (ROOT_DIR / 'static' / 'js' / 'index' / '06-utils-oauth.js').read_text(encoding='utf-8')
+        probe = (
+            "const document = { addEventListener() {} }; const window = {};\n"
+            + utils_js
+            + "\nconst cases = ["
+            + "['您的登录验证码', '您的验证码是 482910，5分钟内有效', '482910'],"
+            + "['您的登录验证码', '您的验证码（10分钟内有效）：739201', '739201'],"
+            + "['Sign-in verification', 'Your verification code is 903412 for login.', '903412'],"
+            + "['Your temporary ChatGPT verification code', \"Enter this temporary verification code to continue: 956546 Please ignore this email if this wasn't you trying...\", '956546'],"
+            + "['Your temporary ChatGPT verification code', '<div><h1>ChatGPT</h1><p>Enter this temporary verification code to continue:</p><div class=\"box\">956546</div><p>Sent to AaronSmith90638WX+nova0321@outlook.com</p></div>', '956546'],"
+            + "['Huawei Cloud Account Registration', 'Verification code: 959298 (valid for 10 minutes). You are registering a Huawei Cloud account.', '959298'],"
+            + "['Your verification code', 'Use this verification code to sign in (expires in 15 minutes): 123-456', '123456'],"
+            + "['Google Verification', 'Your one-time code is G-842109. Do not share it.', '842109'],"
+            + "['Account notice', '739104 is your security code.', '739104'],"
+            + "['Verify your email', '<p>Click to verify or enter:</p><p>552819</p>', '552819'],"
+            + "['CUN.AI邮箱验证邮件', '您好，你正在进行CUN.AI邮箱验证。\\n您的验证码为: 5689f3\\n验证码 10 分钟内有效，如果不是本人操作，请忽略。', '5689f3'],"
+            + "['Hex Code', 'Your verification code: a9b4c2', 'a9b4c2'],"
+            + "['SpaceXAI confirmation code: 153-528', 'Validate your email Hi, Thank you for creating a SpaceXAI account.', '153528'],"
+            + "['Verify your email to claim $ 1.000000 额度 credit', 'One last step: verify your email Hi wtedi85dj8e, Thanks for signing up for CUN.AI.', ''],"
+            + "['Welcome to RoboNeo', 'Welcome to RoboNeo Hi M1291063422, Welcome to RoboNeo', ''],"
+            + "['Invoice 2026', 'Thank you for your payment of $1200 in 2026.', ''],"
+            + "['Huawei Cloud, Your Easy Start to the Cloud Journey', 'Hello, welcome to Huawei Cloud. Your account AaronSmith90638WX has been created on 2026-11-24.', ''],"
+            + "['获得真正的帮助，而不只是答案', '与 ChatGPT 一起学习、探索和成长。', ''],"
+            + "];"
+            + "for (const [s, b, expected] of cases) {"
+            + "  const got = extractVerificationCode(s, b);"
+            + "  if (got !== expected) { console.error('MISMATCH', s, expected, got); process.exit(1); }"
+            + "}"
+            + "console.log('OTP_OK');"
+        )
+        res = subprocess.run(['node', '-e', probe], capture_output=True, text=True, check=False)
+        self.assertEqual(res.returncode, 0, msg=res.stderr + res.stdout)
+        self.assertIn('OTP_OK', res.stdout)
+
+    def test_removed_redundant_endpoints_return_404(self):
+        client = email_management.app.test_client()
+        with client.session_transaction() as sess:
+            sess['logged_in'] = True
+            with email_management.app.app_context():
+                sess['login_session_version'] = email_management.get_login_session_version()
+                sess[email_management.LOGIN_SESSION_EXPIRATION_KEY] = email_management.LOGIN_SESSION_PERMANENT_OPTION
+        for path in (
+            '/api/skins',
+            '/api/docker-update/status',
+            '/api/version-status',
+            '/api/outlook-upload-accounts',
+            '/api/accounts/batch-update-forwarding',
+            '/api/settings/test-webdav-backup',
+            '/api/oauth/auth-url',
+        ):
+            resp = client.get(path)
+            self.assertEqual(resp.status_code, 404, msg=f'Expected 404 for removed endpoint {path}, got {resp.status_code}')
+
+    def test_graph_token_cache_and_singleflight_coalescing(self):
+        import threading
+        import time
+        from concurrent.futures import ThreadPoolExecutor
+
+        email_management.clear_mail_runtime_caches()
+        call_count = 0
+        count_lock = threading.Lock()
+
+        class FakeTokenResp:
+            status_code = 200
+            def json(self):
+                return {'access_token': 'cached-tok-1', 'expires_in': 3600}
+
+        def slow_token_request(*args, **kwargs):
+            nonlocal call_count
+            with count_lock:
+                call_count += 1
+            time.sleep(0.05)
+            return FakeTokenResp()
+
+        with patch.object(email_management, 'request_graph_token_response', side_effect=slow_token_request):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                f1 = pool.submit(email_management.get_access_token_graph_result, 'cid-sf', 'rt-sf')
+                f2 = pool.submit(email_management.get_access_token_graph_result, 'cid-sf', 'rt-sf')
+                r1, r2 = f1.result(), f2.result()
+            r3 = email_management.get_access_token_graph_result('cid-sf', 'rt-sf')
+
+        self.assertTrue(r1['success'])
+        self.assertTrue(r2['success'])
+        self.assertTrue(r3['success'])
+        self.assertEqual(r1['access_token'], 'cached-tok-1')
+        self.assertEqual(r2['access_token'], 'cached-tok-1')
+        self.assertTrue(r3.get('cached'))
+        self.assertEqual(call_count, 1, 'Concurrent + cached token requests should only call OAuth endpoint once')
+
+    def test_graph_cached_token_401_invalidates_and_retries(self):
+        email_management.clear_mail_runtime_caches()
+        tokens = iter(['stale-tok', 'fresh-tok'])
+
+        class FakeTokenResp:
+            status_code = 200
+            def __init__(self, tok):
+                self._tok = tok
+            def json(self):
+                return {'access_token': self._tok, 'expires_in': 3600}
+
+        class FakeGraphResp:
+            def __init__(self, status_code, payload):
+                self.status_code = status_code
+                self._payload = payload
+                self.text = str(payload)
+            def json(self):
+                return self._payload
+
+        seen_auth = []
+        def fake_get(url, headers=None, **kwargs):
+            auth = (headers or {}).get('Authorization', '')
+            seen_auth.append(auth)
+            if auth == 'Bearer stale-tok':
+                return FakeGraphResp(401, {'error': 'InvalidAuthenticationToken'})
+            return FakeGraphResp(200, {'value': [{'id': 'm1'}]})
+
+        with patch.object(email_management, 'request_graph_token_response', side_effect=lambda *a, **k: FakeTokenResp(next(tokens))), \
+             patch.object(email_management, 'get_with_proxy_fallback', side_effect=fake_get):
+            # Warm cache with stale-tok
+            warm = email_management.get_access_token_graph_result('cid-401', 'rt-401')
+            self.assertEqual(warm['access_token'], 'stale-tok')
+            # Now get_emails_graph hits cached stale-tok -> 401 -> invalidates -> retries with fresh-tok
+            res = email_management.get_emails_graph('cid-401', 'rt-401')
+
+        self.assertTrue(res['success'])
+        self.assertEqual(seen_auth, ['Bearer stale-tok', 'Bearer fresh-tok'])
+
+    def test_graph_preferred_scope_cache_skips_failing_scope(self):
+        email_management.clear_mail_runtime_caches()
+        posted_scopes = []
+
+        class FakeResp:
+            def __init__(self, status_code, payload):
+                self.status_code = status_code
+                self._payload = payload
+                self.text = str(payload)
+            def json(self):
+                return self._payload
+
+        def fake_post(url, data=None, **kwargs):
+            scope = (data or {}).get('scope', '')
+            posted_scopes.append(scope)
+            if 'Mail.ReadWrite' in scope:
+                return FakeResp(400, {'error': 'invalid_scope'})
+            return FakeResp(200, {'access_token': 'scope-ok', 'expires_in': 3600})
+
+        with patch.object(email_management, 'post_with_proxy_fallback', side_effect=fake_post):
+            r1 = email_management.request_graph_token_response('cid-scope', 'rt-scope')
+            self.assertEqual(r1.status_code, 200)
+            first_call_count = len(posted_scopes)
+            self.assertGreaterEqual(first_call_count, 2)
+            r2 = email_management.request_graph_token_response('cid-scope', 'rt-scope')
+            self.assertEqual(r2.status_code, 200)
+            # Second call should succeed on the very first attempt using preferred scope
+            self.assertEqual(len(posted_scopes), first_call_count + 1)
+
+    def test_frontend_detail_cache_and_prefetch_contract(self):
+        emails_js = (ROOT_DIR / 'static' / 'js' / 'index' / '05-emails.js').read_text(encoding='utf-8')
+        self.assertIn('const emailDetailCache = new Map();', emails_js)
+        self.assertIn('function fetchEmailDetailPayload(', emails_js)
+        self.assertIn('function scheduleTopEmailsDetailPrefetch(', emails_js)
+        self.assertIn('function handleEmailListPointerOver(', emails_js)
+        self.assertIn('clearEmailDetailCacheForAccount(currentAccount);', emails_js)
+        self.assertNotIn('executeDeleteEmails(', emails_js)
 
 
 if __name__ == '__main__':

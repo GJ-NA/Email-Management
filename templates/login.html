@@ -4,147 +4,205 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>登录 - Email Management</title>
+    <link rel="icon" href="{{ url_for('favicon') }}" type="image/svg+xml">
+    <script>
+        (function () {
+            try {
+                var pref = localStorage.getItem('theme') || 'system';
+                var dark = pref === 'dark' || (pref === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+                document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+            } catch (e) {}
+        })();
+    </script>
     <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
+        :root {
+            --bg: #f6f7f9;
+            --card: #ffffff;
+            --border: #e6e8ee;
+            --text: #111827;
+            --muted: #6b7280;
+            --input-bg: #ffffff;
+            --accent: #2563eb;
+            --accent-hover: #1d4ed8;
+            --primary: #111827;
+            --primary-hover: #1f2937;
+            --primary-text: #ffffff;
+            --ring: rgba(37, 99, 235, 0.16);
+            --shadow: 0 20px 50px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04);
+            --danger-bg: #fef2f2;
+            --danger-border: #fecaca;
+            --danger-text: #b91c1c;
         }
-        
+        :root[data-theme="dark"] {
+            --bg: #0c0d10;
+            --card: #14151a;
+            --border: #242630;
+            --text: #f3f4f6;
+            --muted: #9ca3af;
+            --input-bg: #101115;
+            --accent: #3b82f6;
+            --accent-hover: #2563eb;
+            --primary: #f3f4f6;
+            --primary-hover: #e5e7eb;
+            --primary-text: #0c0d10;
+            --ring: rgba(59, 130, 246, 0.25);
+            --shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+            --danger-bg: rgba(239, 68, 68, 0.12);
+            --danger-border: rgba(239, 68, 68, 0.3);
+            --danger-text: #fca5a5;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-            background-color: #f5f5f5;
-            color: #1a1a1a;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Roboto, sans-serif;
+            background:
+                radial-gradient(900px 420px at 15% -10%, rgba(37, 99, 235, 0.08), transparent 60%),
+                radial-gradient(700px 380px at 88% 110%, rgba(99, 102, 241, 0.07), transparent 60%),
+                var(--bg);
+            color: var(--text);
             line-height: 1.5;
             min-height: 100vh;
             display: flex;
             align-items: center;
             justify-content: center;
+            padding: 24px;
+            -webkit-font-smoothing: antialiased;
         }
-        
         .login-container {
-            background-color: #ffffff;
-            border-radius: 12px;
-            box-shadow: 0 4px 20px rgba(0,0,0,0.1);
-            padding: 48px;
-            width: 400px;
-            max-width: 90%;
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            box-shadow: var(--shadow);
+            padding: 40px 36px;
+            width: 396px;
+            max-width: 100%;
         }
-        
         .login-header {
             text-align: center;
-            margin-bottom: 32px;
+            margin-bottom: 28px;
         }
-        
         .login-logo {
+            width: 48px;
+            height: 48px;
+            margin: 0 auto 14px;
+            border-radius: 12px;
+            background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
+            color: #ffffff;
             display: flex;
             align-items: center;
             justify-content: center;
-            gap: 12px;
-            margin-bottom: 16px;
+            box-shadow: 0 8px 20px rgba(37, 99, 235, 0.28);
         }
-        
-        .login-logo svg {
-            width: 40px;
-            height: 40px;
-            color: #1a1a1a;
-        }
-        
+        .login-logo svg { width: 24px; height: 24px; }
         .login-title {
-            font-size: 24px;
+            font-size: 20px;
             font-weight: 600;
-            color: #1a1a1a;
+            letter-spacing: -0.02em;
+            color: var(--text);
         }
-        
         .login-subtitle {
-            font-size: 14px;
-            color: #666;
-            margin-top: 8px;
+            font-size: 13px;
+            color: var(--muted);
+            margin-top: 6px;
         }
-        
-        .form-group {
-            margin-bottom: 24px;
-        }
-        
+        .form-group { margin-bottom: 18px; }
         .form-label {
             display: block;
-            font-size: 14px;
+            font-size: 13px;
             font-weight: 500;
-            color: #333;
-            margin-bottom: 8px;
+            color: var(--text);
+            margin-bottom: 6px;
         }
-        
+        .input-wrap { position: relative; }
         .form-input {
             width: 100%;
-            padding: 12px 16px;
-            border: 1px solid #e5e5e5;
-            border-radius: 8px;
-            font-size: 15px;
+            height: 42px;
+            padding: 0 14px;
+            background: var(--input-bg);
+            color: var(--text);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            font-size: 14px;
             transition: border-color 0.15s, box-shadow 0.15s;
         }
-        
+        .form-input--password { padding-right: 42px; }
         .form-input:focus {
             outline: none;
-            border-color: #1a1a1a;
-            box-shadow: 0 0 0 3px rgba(26, 26, 26, 0.1);
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px var(--ring);
         }
-        
+        .toggle-pw-btn {
+            position: absolute;
+            right: 8px;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 28px;
+            height: 28px;
+            border: none;
+            border-radius: 6px;
+            background: transparent;
+            color: var(--muted);
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .toggle-pw-btn:hover { color: var(--text); }
         .login-btn {
             width: 100%;
-            padding: 14px 24px;
-            background-color: #1a1a1a;
-            color: #ffffff;
+            height: 42px;
+            margin-top: 6px;
+            background: var(--primary);
+            color: var(--primary-text);
             border: none;
-            border-radius: 8px;
-            font-size: 15px;
-            font-weight: 500;
-            cursor: pointer;
-            transition: background-color 0.2s;
-        }
-        
-        .login-btn:hover {
-            background-color: #333;
-        }
-        
-        .login-btn:disabled {
-            background-color: #999;
-            cursor: not-allowed;
-        }
-        
-        .error-message {
-            background-color: #fce8e6;
-            color: #c5221f;
-            padding: 12px 16px;
-            border-radius: 8px;
+            border-radius: 10px;
             font-size: 14px;
-            margin-bottom: 24px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background-color 0.15s, transform 0.1s;
+        }
+        .login-btn:hover { background: var(--primary-hover); }
+        .login-btn:active { transform: scale(0.99); }
+        .login-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+        .error-message {
+            background: var(--danger-bg);
+            border: 1px solid var(--danger-border);
+            color: var(--danger-text);
+            padding: 10px 14px;
+            border-radius: 10px;
+            font-size: 13px;
+            margin-bottom: 18px;
             display: none;
         }
-        
-        .error-message.show {
-            display: block;
-        }
+        .error-message.show { display: block; }
     </style>
 </head>
 <body>
     <div class="login-container">
         <div class="login-header">
             <div class="login-logo">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path>
-                    <polyline points="22,6 12,13 2,6"></polyline>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="2" y="4" width="20" height="16" rx="3"></rect>
+                    <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path>
                 </svg>
             </div>
             <h1 class="login-title">Email Management</h1>
-            <p class="login-subtitle">请输入密码登录系统</p>
+            <p class="login-subtitle">多账号统一收件与管理工作台</p>
         </div>
-        
+
         <div class="error-message" id="errorMessage"></div>
-        
+
         <form id="loginForm" onsubmit="handleLogin(event)">
             <div class="form-group">
                 <label class="form-label" for="password">登录密码</label>
-                <input type="password" class="form-input" id="password" placeholder="请输入密码" autofocus required>
+                <div class="input-wrap">
+                    <input type="password" class="form-input form-input--password" id="password" placeholder="请输入登录密码" autofocus required>
+                    <button type="button" class="toggle-pw-btn" id="togglePwBtn" aria-label="显示密码" title="显示密码" onclick="togglePasswordVisibility()">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"></path>
+                            <circle cx="12" cy="12" r="3"></circle>
+                        </svg>
+                    </button>
+                </div>
             </div>
             <div class="form-group">
                 <label class="form-label" for="sessionDuration">登录有效期</label>
@@ -156,14 +214,26 @@
                     <option value="permanent">永久有效</option>
                 </select>
             </div>
-            <button type="submit" class="login-btn" id="loginBtn">登 录</button>
+            <button type="submit" class="login-btn" id="loginBtn">进入工作台</button>
         </form>
     </div>
-    
+
     <script>
         const LOGIN_DURATION_STORAGE_KEY = 'outlook_login_duration_days';
         const LOGIN_DURATION_OPTIONS = ['7', '30', '90', '180', 'permanent'];
         const DEFAULT_LOGIN_DURATION = '30';
+
+        function togglePasswordVisibility() {
+            const input = document.getElementById('password');
+            const btn = document.getElementById('togglePwBtn');
+            if (!input) return;
+            const show = input.type === 'password';
+            input.type = show ? 'text' : 'password';
+            if (btn) {
+                btn.title = show ? '隐藏密码' : '显示密码';
+                btn.setAttribute('aria-label', btn.title);
+            }
+        }
 
         function loadLoginDurationPreference() {
             let storedValue = '';
@@ -176,14 +246,10 @@
         }
 
         function saveLoginDurationPreference(value) {
-            if (!LOGIN_DURATION_OPTIONS.includes(value)) {
-                return;
-            }
+            if (!LOGIN_DURATION_OPTIONS.includes(value)) return;
             try {
                 window.localStorage.setItem(LOGIN_DURATION_STORAGE_KEY, value);
-            } catch (error) {
-                // 本地存储不可用时不阻断登录。
-            }
+            } catch (error) {}
         }
 
         const sessionDuration = document.getElementById('sessionDuration');
@@ -194,21 +260,21 @@
 
         async function handleLogin(event) {
             event.preventDefault();
-            
+
             const password = document.getElementById('password').value;
             const loginBtn = document.getElementById('loginBtn');
             const errorMessage = document.getElementById('errorMessage');
-            
+
             if (!password) {
                 errorMessage.textContent = '请输入密码';
                 errorMessage.classList.add('show');
                 return;
             }
-            
+
             loginBtn.disabled = true;
             loginBtn.textContent = '登录中...';
             errorMessage.classList.remove('show');
-            
+
             try {
                 const response = await fetch('/login', {
                     method: 'POST',
@@ -218,31 +284,24 @@
                         session_duration_days: sessionDuration.value,
                     })
                 });
-                
+
                 const data = await response.json();
-                
+
                 if (data.success) {
                     window.location.href = '/';
                 } else {
                     errorMessage.textContent = data.error || '登录失败';
                     errorMessage.classList.add('show');
                     loginBtn.disabled = false;
-                    loginBtn.textContent = '登 录';
+                    loginBtn.textContent = '进入工作台';
                 }
             } catch (error) {
                 errorMessage.textContent = '网络错误，请重试';
                 errorMessage.classList.add('show');
                 loginBtn.disabled = false;
-                loginBtn.textContent = '登 录';
+                loginBtn.textContent = '进入工作台';
             }
         }
-        
-        // 回车键提交
-        document.getElementById('password').addEventListener('keypress', function(e) {
-            if (e.key === 'Enter') {
-                document.getElementById('loginForm').dispatchEvent(new Event('submit'));
-            }
-        });
     </script>
 </body>
 </html>

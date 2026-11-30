@@ -77,18 +77,13 @@ class ErrorHandlerTests(unittest.TestCase):
         self.assertIn('csrf', str(payload.get('details', '')).lower())
 
     @unittest.skipUnless(getattr(email_management, 'CSRF_AVAILABLE', False), 'Flask-WTF not installed')
-    def test_missing_csrf_on_account_import_and_oauth_exchange_exposes_flag(self):
+    def test_missing_csrf_on_account_import_exposes_flag(self):
         self.app.config['WTF_CSRF_ENABLED'] = True
         self.app.config['WTF_CSRF_CHECK_DEFAULT'] = True
         with self.client.session_transaction() as session:
             session['logged_in'] = True
 
-        with patch.object(email_management, 'exchange_oauth_code_for_tokens') as exchange_mock, \
-             patch.object(email_management, 'add_accounts_bulk') as add_bulk_mock:
-            exchange_response = self.client.post(
-                '/api/oauth/exchange-token',
-                json={'redirected_url': 'http://localhost:8080/?code=abc'},
-            )
+        with patch.object(email_management, 'add_accounts_bulk') as add_bulk_mock:
             import_response = self.client.post(
                 '/api/accounts',
                 json={
@@ -96,12 +91,6 @@ class ErrorHandlerTests(unittest.TestCase):
                     'group_id': 1,
                 },
             )
-
-        self.assertEqual(exchange_response.status_code, 400)
-        exchange_payload = exchange_response.get_json()
-        self.assertTrue(exchange_payload.get('csrf_error'))
-        self.assertIn('CSRF', exchange_payload.get('error', ''))
-        exchange_mock.assert_not_called()
 
         self.assertEqual(import_response.status_code, 400)
         import_payload = import_response.get_json()

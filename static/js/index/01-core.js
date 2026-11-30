@@ -306,12 +306,12 @@
         function setEmailDetailPanelOpen(isOpen) {
             isEmailDetailOpen = Boolean(isOpen);
             const detailPanel = document.getElementById('emailDetailPanel');
-            const modal = document.getElementById('emailDetailModal');
+            const contentArea = document.querySelector('.content-area');
 
-            if (modal) {
-                setModalVisible('emailDetailModal', isEmailDetailOpen);
-            }
-            detailPanel?.setAttribute('aria-hidden', isEmailDetailOpen ? 'false' : 'true');
+            contentArea?.classList.toggle('is-detail-open', isEmailDetailOpen);
+            detailPanel?.classList.toggle('is-open', isEmailDetailOpen);
+            const hideForMobile = typeof isMobileLayout === 'function' && isMobileLayout() && !isEmailDetailOpen;
+            detailPanel?.setAttribute('aria-hidden', hideForMobile ? 'true' : 'false');
 
             updateMobileContext();
         }
@@ -896,258 +896,6 @@
             document.getElementById('mobileNavMenuBtn')?.setAttribute('aria-expanded', 'false');
         }
 
-        function closeVersionPopover() {
-            const versionRoot = document.getElementById('appVersion');
-            const versionPopover = document.getElementById('appVersionPopover');
-            if (!versionRoot || !versionPopover) return;
-
-            versionRoot.classList.remove('is-open');
-            document.getElementById('appVersionChip')?.setAttribute('aria-expanded', 'false');
-            versionPopover.setAttribute('aria-hidden', 'true');
-            versionPopover.hidden = true;
-        }
-
-        function toggleVersionPopover() {
-            const versionRoot = document.getElementById('appVersion');
-            const versionPopover = document.getElementById('appVersionPopover');
-            if (!versionRoot || !versionPopover) return false;
-
-            const willOpen = !versionRoot.classList.contains('is-open');
-            closeNavbarActionsMenu();
-            versionRoot.classList.toggle('is-open', willOpen);
-            document.getElementById('appVersionChip')?.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
-            versionPopover.setAttribute('aria-hidden', willOpen ? 'false' : 'true');
-            versionPopover.hidden = !willOpen;
-            return false;
-        }
-
-        function copyAppVersion() {
-            const versionText = document.getElementById('appVersionValue')?.textContent?.trim();
-            if (!versionText) return;
-
-            if (typeof copyTextToClipboard === 'function') {
-                Promise.resolve(copyTextToClipboard(versionText, '版本号已复制')).finally(closeVersionPopover);
-                return;
-            }
-
-            if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-                navigator.clipboard.writeText(versionText).then(() => {
-                    showToast('版本号已复制', 'success');
-                    closeVersionPopover();
-                }).catch(() => {
-                    showToast('复制失败，请手动复制', 'error');
-                });
-            }
-        }
-
-        function refreshDockerUpdateButton() {
-            const updateButtons = [
-                document.getElementById('appVersionDockerUpdateBtn'),
-                document.getElementById('releaseNoticeDockerUpdateBtn'),
-            ].filter(Boolean);
-            if (!updateButtons.length) return;
-
-            const enabled = dockerUpdateStatus?.enabled === true;
-            const available = dockerUpdateStatus?.available === true;
-            const running = dockerUpdateStatus?.state?.running === true;
-            const updateAvailable = currentVersionStatusState === 'update_available';
-
-            updateButtons.forEach(updateButton => {
-                const defaultLabel = updateButton.dataset.defaultLabel || 'Docker 更新';
-                const unavailableLabel = updateButton.dataset.unavailableLabel || '不可在线更新';
-
-                updateButton.hidden = !(enabled && updateAvailable);
-                updateButton.disabled = !available || running;
-                updateButton.textContent = running ? '更新中...' : (available ? defaultLabel : unavailableLabel);
-                updateButton.title = available
-                    ? '启动 Docker 在线更新'
-                    : (dockerUpdateStatus?.reason || 'Docker 更新不可用');
-            });
-
-            const dockerHint = document.getElementById('releaseNoticeDockerHint');
-            if (dockerHint) {
-                dockerHint.hidden = !updateAvailable || available;
-            }
-        }
-
-        async function loadDockerUpdateStatus(forceRefresh = false) {
-            if (dockerUpdateStatusRequest && !forceRefresh) {
-                return dockerUpdateStatusRequest;
-            }
-
-            dockerUpdateStatusRequest = fetchWithTimeout('/api/docker-update/status', {
-                timeoutMs: DOCKER_UPDATE_REQUEST_TIMEOUT_MS,
-                timeoutMessage: 'Docker 更新状态获取超时',
-                cache: 'no-store',
-                credentials: 'same-origin'
-            })
-                .then(async (response) => {
-                    const payload = await response.json().catch(() => ({}));
-                    if (!response.ok || !payload.success || !payload.docker_update) {
-                        throw new Error(payload.error || 'Docker 更新状态获取失败');
-                    }
-                    dockerUpdateStatus = payload.docker_update;
-                    refreshDockerUpdateButton();
-                    return dockerUpdateStatus;
-                })
-                .catch(() => {
-                    dockerUpdateStatus = { enabled: false, available: false };
-                    refreshDockerUpdateButton();
-                    return dockerUpdateStatus;
-                })
-                .finally(() => {
-                    dockerUpdateStatusRequest = null;
-                });
-
-            return dockerUpdateStatusRequest;
-        }
-
-        async function monitorDockerUpdateResult(attempt = 0) {
-            const status = await loadDockerUpdateStatus(true);
-            const state = status?.state || {};
-
-            if (state.running) {
-                if (attempt < 20) {
-                    window.setTimeout(() => monitorDockerUpdateResult(attempt + 1), 2000);
-                }
-                return;
-            }
-
-            if (state.success === null || typeof state.success === 'undefined') {
-                showToast(
-                    state.message || '服务可能已重启，请刷新并核对当前版本/镜像',
-                    'warning'
-                );
-                return;
-            }
-
-            if (state.success === false) {
-                showToast(state.error || state.message || 'Docker 更新未完成', 'error');
-                return;
-            }
-
-            if (state.success === true) {
-                showToast(state.message || 'Docker 更新已完成', 'success');
-            }
-        }
-
-        async function startDockerUpdate() {
-            const updateButton = document.getElementById('appVersionDockerUpdateBtn');
-            if (updateButton?.disabled) return;
-
-            const confirmed = await showConfirmModal(
-                '将启动 Docker 在线更新，容器可能会自动重启。确认继续？',
-                { title: 'Docker 在线更新', confirmText: '开始更新', danger: false }
-            );
-            if (!confirmed) return;
-
-            document.querySelectorAll('#appVersionDockerUpdateBtn, #releaseNoticeDockerUpdateBtn').forEach(button => {
-                button.disabled = true;
-                button.textContent = '更新中...';
-            });
-
-            try {
-                const response = await fetchWithTimeout('/api/docker-update', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({}),
-                    timeoutMs: DOCKER_UPDATE_REQUEST_TIMEOUT_MS,
-                    timeoutMessage: 'Docker 更新启动超时',
-                    credentials: 'same-origin'
-                });
-                const payload = await response.json().catch(() => ({}));
-                if (!response.ok || !payload.success) {
-                    throw new Error(payload.error || 'Docker 更新启动失败');
-                }
-                dockerUpdateStatus = payload.docker_update || dockerUpdateStatus;
-                refreshDockerUpdateButton();
-                showToast(payload.message || 'Docker 更新任务已启动，正在等待结果', 'info');
-                window.setTimeout(() => monitorDockerUpdateResult(0), 2000);
-            } catch (error) {
-                await loadDockerUpdateStatus(true);
-                showToast(error?.message || 'Docker 更新启动失败', 'error');
-            }
-        }
-
-        function applyVersionStatus(versionStatus = {}) {
-            const statusBadge = document.getElementById('appVersionStatus');
-            const hintEl = document.getElementById('appVersionHint');
-            const actionLink = document.getElementById('appVersionActionLink');
-            const upgradeBadgeEl = document.getElementById('appVersionUpgradeBadge');
-            const state = String(versionStatus.status || 'unknown').trim() || 'unknown';
-            const badgeLabel = String(versionStatus.badge_label || '检查失败').trim() || '检查失败';
-            const hint = String(versionStatus.hint || '暂时无法获取仓库版本信息').trim() || '暂时无法获取仓库版本信息';
-            const updateUrl = String(versionStatus.update_url || '').trim();
-            const defaultLabel = actionLink?.dataset.defaultLabel || '查看更新日志';
-            currentVersionStatusState = state;
-
-            if (statusBadge) {
-                statusBadge.dataset.state = state;
-                statusBadge.textContent = badgeLabel;
-            }
-
-            if (hintEl) {
-                hintEl.textContent = hint;
-            }
-
-            if (upgradeBadgeEl) {
-                const shouldShowUpgradeBadge = state === 'update_available';
-                upgradeBadgeEl.hidden = !shouldShowUpgradeBadge;
-            }
-
-            if (actionLink) {
-                actionLink.href = updateUrl || actionLink.href;
-                actionLink.textContent = state === 'update_available' ? '前往更新' : defaultLabel;
-            }
-
-            refreshDockerUpdateButton();
-        }
-
-        async function loadVersionStatus(forceRefresh = false) {
-            if (versionStatusRequest && !forceRefresh) {
-                return versionStatusRequest;
-            }
-
-            applyVersionStatus({
-                status: 'checking',
-                badge_label: '检查中',
-                hint: '正在检查仓库版本...',
-            });
-
-            const requestUrl = forceRefresh ? '/api/version-status?refresh=1' : '/api/version-status';
-            versionStatusRequest = fetchWithTimeout(requestUrl, {
-                timeoutMs: VERSION_STATUS_REQUEST_TIMEOUT_MS,
-                timeoutMessage: '检查更新超时',
-            })
-                .then(async (response) => {
-                    const payload = await response.json().catch(() => ({}));
-                    if (!response.ok || !payload.success || !payload.version_status) {
-                        throw new Error(payload.error || '版本状态获取失败');
-                    }
-                    applyVersionStatus(payload.version_status);
-                    showUpdateNoticeIfNeeded(payload.version_status);
-                    return payload.version_status;
-                })
-                .catch(() => {
-                    const fallbackStatus = {
-                        status: 'unknown',
-                        badge_label: '检查失败',
-                        hint: '暂时无法获取仓库版本信息',
-                    };
-                    applyVersionStatus(fallbackStatus);
-                    return fallbackStatus;
-                })
-                .finally(() => {
-                    versionStatusRequest = null;
-                });
-
-            return versionStatusRequest;
-        }
-
-        window.toggleVersionPopover = toggleVersionPopover;
-        window.copyAppVersion = copyAppVersion;
-        window.startDockerUpdate = startDockerUpdate;
-
         function toggleNavbarActionsMenu() {
             if (!isMobileLayout()) return;
 
@@ -1156,7 +904,6 @@
 
             const willOpen = !container.classList.contains('is-open');
             closeMobilePanels();
-            closeVersionPopover();
             container.classList.toggle('is-open', willOpen);
             document.getElementById('mobileNavMenuBtn')?.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
         }
@@ -1164,9 +911,6 @@
         function handleGlobalChromeClick(event) {
             if (!event.target.closest('.navbar-actions')) {
                 closeNavbarActionsMenu();
-            }
-            if (!event.target.closest('.app-version')) {
-                closeVersionPopover();
             }
         }
 
@@ -1337,7 +1081,6 @@
             // 初始化 CSRF Token
             await initCSRFToken();
             await loadAppTimeZoneFromSettings();
-            ensureForwardingSettingsUI();
             bindPersistentButtonHandlers();
             document.addEventListener('click', closeAccountActionMenus);
             document.addEventListener('click', handleGlobalChromeClick);
@@ -1390,11 +1133,8 @@
 
             document.getElementById('importImapHost')?.addEventListener('input', updateImportHint);
             document.getElementById('importImapPort')?.addEventListener('input', updateImportHint);
-            document.getElementById('oauthEmailInput')?.addEventListener('input', invalidateRefreshTokenPreview);
-            document.getElementById('oauthPasswordInput')?.addEventListener('input', invalidateRefreshTokenPreview);
-            document.getElementById('redirectUrlInput')?.addEventListener('input', invalidateRefreshTokenPreview);
             document.getElementById('navbarActionsMenu')?.addEventListener('click', function (event) {
-                if (event.target.closest('.navbar-btn')) {
+                if (event.target.closest('.navbar-tool-btn, .navbar-icon-btn')) {
                     closeNavbarActionsMenu();
                 }
             });
@@ -1419,8 +1159,7 @@
             });
             document.addEventListener('keydown', function (event) {
                 if (event.key === 'Escape') {
-                    closeVersionPopover();
-                    if (typeof closeAccountFilterMenu === 'function') {
+                            if (typeof closeAccountFilterMenu === 'function') {
                         closeAccountFilterMenu();
                     }
                     if (typeof closeAccountBatchMenu === 'function') {
@@ -1430,8 +1169,6 @@
             });
 
             closeAllModals(); // 修复：应用启动时关闭所有模态框，防止浏览器缓存导致残留的模态框背景层
-            loadVersionStatus();
-            loadDockerUpdateStatus();
             loadGroups();
             if (typeof loadTags === 'function') {
                 loadTags();
@@ -1482,7 +1219,6 @@
                 'refresh': () => typeof showRefreshModal === 'function' && showRefreshModal(true),
                 'export': () => typeof showExportModal === 'function' && showExportModal(),
                 'import': () => typeof showAddAccountModal === 'function' && showAddAccountModal(),
-                'oauth': () => typeof showGetRefreshTokenModal === 'function' && showGetRefreshTokenModal(),
                 'tags': () => typeof showTagManagementModal === 'function' && showTagManagementModal(),
             };
 
@@ -1493,134 +1229,6 @@
 
             window.setTimeout(openAction, 250);
         }
-
-        function getCurrentReleaseNoticeVersion() {
-            const modalVersion = document.getElementById('releaseNoticeModal')?.dataset?.latestVersion;
-            return String(modalVersion || '').trim();
-        }
-
-        function getSeenReleaseNoticeVersion() {
-            try {
-                return localStorage.getItem(UPDATE_NOTICE_SEEN_VERSION_KEY) || '';
-            } catch (error) {
-                return '';
-            }
-        }
-
-        function markReleaseNoticeSeen(version) {
-            try {
-                localStorage.setItem(UPDATE_NOTICE_SEEN_VERSION_KEY, String(version || ''));
-            } catch (error) {
-                // localStorage 不可用时不阻断主界面。
-            }
-        }
-
-        function renderReleaseNotice(versionStatus = {}) {
-            const modal = document.getElementById('releaseNoticeModal');
-            if (!modal) {
-                return false;
-            }
-
-            const currentVersion = String(versionStatus.current_version || '').trim();
-            const latestVersion = String(versionStatus.latest_version || '').trim();
-            const updateUrl = String(versionStatus.update_url || versionStatus.changelog_url || '').trim();
-            const changelogUrl = String(versionStatus.changelog_url || updateUrl || '').trim();
-            const releaseNotes = versionStatus.release_notes || {};
-            const noteEntries = Array.isArray(releaseNotes.entries) && releaseNotes.entries.length > 0
-                ? releaseNotes.entries.slice(0, 3)
-                : [{
-                    title: releaseNotes.title || latestVersion || '更新内容',
-                    items: Array.isArray(releaseNotes.items) ? releaseNotes.items : [],
-                }];
-            const hint = String(versionStatus.hint || '发现新版本').trim();
-
-            modal.dataset.latestVersion = latestVersion;
-
-            const summaryEl = document.getElementById('releaseNoticeVersionSummary');
-            if (summaryEl) {
-                summaryEl.textContent = `当前版本：${currentVersion || '-'} / 最新版本：${latestVersion || '-'}`;
-            }
-
-            const listEl = document.getElementById('releaseNoticeNotesList');
-            if (listEl) {
-                const cards = noteEntries
-                    .map((entry, index) => {
-                        const entryTitle = String(entry?.title || (index === 0 ? latestVersion : '更新内容')).trim();
-                        const entryItems = Array.isArray(entry?.items) ? entry.items : [];
-                        const itemsMarkup = entryItems.length > 0
-                            ? entryItems.map(item => `<li>${escapeHtml(String(item || ''))}</li>`).join('')
-                            : '<li>暂时无法获取更新内容，可查看完整更新日志。</li>';
-                        const badgeMarkup = index === 0 ? '<span class="release-notice-badge">最新</span>' : '';
-                        return `
-                            <div class="release-notice-card release-notice-entry">
-                                <div class="release-notice-entry-header">
-                                    <div class="release-notice-card-title">${escapeHtml(entryTitle)}</div>
-                                    ${badgeMarkup}
-                                </div>
-                                <ul>${itemsMarkup}</ul>
-                            </div>
-                        `;
-                    })
-                    .join('');
-                listEl.innerHTML = cards || `
-                    <div class="release-notice-card release-notice-entry">
-                        <div class="release-notice-entry-header">
-                            <div class="release-notice-card-title">更新内容</div>
-                            <span class="release-notice-badge">最新</span>
-                        </div>
-                        <ul><li>暂时无法获取更新内容，可查看完整更新日志。</li></ul>
-                    </div>
-                `;
-            }
-
-            const hintEl = document.getElementById('releaseNoticeHint');
-            if (hintEl) {
-                hintEl.textContent = `${hint}。此提示每个新版本只会显示一次。`;
-            }
-
-            const changelogLink = document.getElementById('releaseNoticeChangelogLink');
-            if (changelogLink && changelogUrl) {
-                changelogLink.href = changelogUrl;
-            }
-
-            const updateLink = document.getElementById('releaseNoticeUpdateLink');
-            if (updateLink && updateUrl) {
-                updateLink.href = updateUrl;
-            }
-
-            return true;
-        }
-
-        function showUpdateNoticeIfNeeded(versionStatus = {}) {
-            const latestVersion = String(versionStatus.latest_version || '').trim();
-            if (String(versionStatus.status || '') !== 'update_available' || !latestVersion) {
-                return;
-            }
-
-            if (getSeenReleaseNoticeVersion() === latestVersion) {
-                return;
-            }
-
-            if (!renderReleaseNotice(versionStatus)) {
-                return;
-            }
-            showModal('releaseNoticeModal');
-        }
-
-        function markCurrentReleaseNoticeSeen() {
-            const currentVersion = getCurrentReleaseNoticeVersion();
-            if (currentVersion) {
-                markReleaseNoticeSeen(currentVersion);
-            }
-        }
-
-        function dismissReleaseNotice() {
-            markCurrentReleaseNoticeSeen();
-            hideModal('releaseNoticeModal');
-        }
-
-        window.dismissReleaseNotice = dismissReleaseNotice;
-        window.markCurrentReleaseNoticeSeen = markCurrentReleaseNoticeSeen;
 
         function closeAccountActionMenus() {
             document.querySelectorAll('.account-item.menu-open').forEach(item => {
@@ -1701,12 +1309,8 @@
                         copyEmail(accountEmail);
                     } else if (action === 'share') {
                         showCreateEmailShareModal(accountId, accountEmail);
-                    } else if (action === 'forwardingLogs') {
-                        showAccountForwardingLogs(accountId, accountEmail);
                     } else if (action === 'toggleStatus') {
                         toggleAccountStatus(accountId, accountStatus);
-                    } else if (action === 'outlookAutoAuth') {
-                        queueAccountForOutlookAutoAuth(accountId, accountEmail);
                     } else if (action === 'edit') {
                         showEditAccountModal(accountId);
                     } else if (action === 'delete') {
@@ -2054,196 +1658,10 @@
             showModal('refreshErrorModal');
             document.getElementById('refreshErrorEmail').textContent = `账号：${accountEmail || '未知'}`;
             document.getElementById('refreshErrorMessage').textContent = errorMessage;
-            const reauthorizeBtn = document.getElementById('reauthorizeAccountFromErrorBtn');
-            const canReauthorize = !!accountId && String(accountType || 'outlook').toLowerCase() === 'outlook';
-            if (reauthorizeBtn) {
-                reauthorizeBtn.style.display = canReauthorize ? '' : 'none';
-                reauthorizeBtn.onclick = function () {
-                    hideRefreshErrorModal();
-                    showReauthorizeAccountModal({ id: accountId, email: accountEmail || '' });
-                };
-            }
             document.getElementById('editAccountFromErrorBtn').onclick = function () {
                 hideRefreshErrorModal();
                 showEditAccountModal(accountId);
             };
-        }
-
-        async function triggerForwardingCheck() {
-            const triggerBtn = document.getElementById('triggerForwardingCheckBtn');
-            if (!triggerBtn || triggerBtn.disabled) return;
-
-            const originalText = triggerBtn.textContent;
-            triggerBtn.disabled = true;
-            triggerBtn.textContent = '触发中...';
-
-            try {
-                if (!csrfToken) {
-                    await initCSRFToken();
-                }
-
-                const response = await fetch('/api/accounts/trigger-forwarding-check', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({})
-                });
-                const data = await response.json();
-
-                if (data.success) {
-                    showToast(data.message || '已触发一次转发检查', 'success');
-                    loadForwardingLogs();
-                    loadFailedForwardingLogs();
-                } else {
-                    showToast(data.error || data.message || '触发转发检查失败', 'error');
-                }
-            } catch (error) {
-                showToast('触发转发检查失败', 'error');
-            } finally {
-                triggerBtn.disabled = false;
-                triggerBtn.textContent = originalText;
-            }
-        }
-
-        async function showAccountForwardingLogs(accountId, accountEmail) {
-            currentForwardingLogAccountId = accountId;
-            currentForwardingLogAccountEmail = accountEmail || '';
-            const title = document.getElementById('accountForwardingLogsTitle');
-            title.textContent = `${accountEmail || '该账号'} 的转发日志`;
-            showModal('accountForwardingLogsModal');
-            await loadAccountForwardingLogs();
-        }
-
-        async function loadAccountForwardingLogs() {
-            const listEl = document.getElementById('accountForwardingLogsList');
-            const failedOnly = !!document.getElementById('accountForwardingLogsFailedOnly')?.checked;
-            const cursorValueEl = document.getElementById('accountForwardingCursorValue');
-            const cursorHintEl = document.getElementById('accountForwardingCursorHint');
-            if (!currentForwardingLogAccountId) {
-                listEl.innerHTML = '<div style="padding: 20px; text-align: center; color: #666;">未选择账号</div>';
-                if (cursorValueEl) {
-                    cursorValueEl.textContent = '-';
-                }
-                return;
-            }
-
-            listEl.innerHTML = '<div style="padding: 20px; text-align: center; color: #666;">加载中...</div>';
-
-            try {
-                const suffix = failedOnly ? '&failed_only=1' : '';
-                const response = await fetch(`/api/accounts/${currentForwardingLogAccountId}/forwarding-logs?limit=100${suffix}`);
-                const data = await response.json();
-                if (!data.success || !Array.isArray(data.logs)) {
-                    throw new Error('加载失败');
-                }
-                let account = data.account || {};
-                if (!Object.keys(account).length) {
-                    try {
-                        const accountResp = await fetch(`/api/accounts/${currentForwardingLogAccountId}`);
-                        const accountData = await accountResp.json();
-                        if (accountData.success && accountData.account) {
-                            account = accountData.account;
-                        }
-                    } catch (fallbackError) {
-                        console.warn('加载账号转发元信息失败:', fallbackError);
-                    }
-                }
-                if (cursorValueEl) {
-                    cursorValueEl.textContent = account.forward_last_checked_at
-                        ? formatDateTime(account.forward_last_checked_at)
-                        : '未设置';
-                }
-                if (cursorHintEl) {
-                    cursorHintEl.textContent = account.forward_enabled
-                        ? '回退游标后，会按当前转发时间范围重新扫描最近邮件；已成功转发过的邮件仍会被去重。'
-                        : '该账号当前未开启转发，回退游标后仍需先开启账号转发。';
-                }
-                if (data.logs.length === 0) {
-                    listEl.innerHTML = `<div style="padding: 20px; text-align: center; color: #666;">${failedOnly ? '该账号暂无失败转发日志' : '该账号暂无转发日志'}</div>`;
-                    return;
-                }
-
-                let html = '';
-                data.logs.forEach(log => {
-                    const statusColor = log.status === 'success' ? '#28a745' : '#dc3545';
-                    const statusText = log.status === 'success' ? '成功' : '失败';
-                    html += `
-                        <div style="padding: 12px; border-bottom: 1px solid #e5e5e5;">
-                            <div style="display: flex; justify-content: space-between; gap: 8px; margin-bottom: 6px;">
-                                <div style="font-weight: 600;">${escapeHtml(log.account_email || currentForwardingLogAccountEmail || '-')}</div>
-                                <div style="font-size: 12px; color: ${statusColor}; font-weight: 600;">${statusText}</div>
-                            </div>
-                            <div style="font-size: 12px; color: #666; line-height: 1.7;">
-                                <div>渠道：${escapeHtml(log.channel || '-')}</div>
-                                <div>邮件 ID：${escapeHtml(log.message_id || '-')}</div>
-                                <div>时间：${formatDateTime(log.created_at)}</div>
-                            </div>
-                            ${log.error_message ? `<div style="font-size: 12px; color: #dc3545; margin-top: 6px; padding: 6px; background-color: #fff5f5; border-radius: 4px;">${escapeHtml(log.error_message)}</div>` : ''}
-                        </div>
-                    `;
-                });
-                listEl.innerHTML = html;
-            } catch (error) {
-                if (cursorValueEl) {
-                    cursorValueEl.textContent = '加载失败';
-                }
-                listEl.innerHTML = '<div style="padding: 20px; text-align: center; color: #dc3545;">加载账号转发日志失败</div>';
-            }
-        }
-
-        async function resetAccountForwardCursor() {
-            if (!currentForwardingLogAccountId) return;
-
-            const btn = document.getElementById('resetAccountForwardingCursorBtn');
-            const originalText = btn?.textContent || '回退游标并重扫';
-
-            if (!(await showConfirmModal(`确定要回退 ${currentForwardingLogAccountEmail || '该账号'} 的转发游标，并立即重扫最近邮件吗？\n\n已成功转发过的邮件仍会因为去重记录被跳过。`, { title: '回退转发游标', confirmText: '确认回退' }))) {
-                return;
-            }
-
-            if (btn) {
-                btn.disabled = true;
-                btn.textContent = '处理中...';
-            }
-
-            try {
-                if (!csrfToken) {
-                    await initCSRFToken();
-                }
-
-                const response = await fetch(`/api/accounts/${currentForwardingLogAccountId}/forwarding/reset-cursor`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        mode: 'window',
-                        trigger_check: true
-                    })
-                });
-                const data = await response.json();
-                if (!data.success) {
-                    throw new Error(data.error || '重置转发游标失败');
-                }
-
-                showToast(data.message || '已回退转发游标并触发检查', 'success');
-                await loadAccountForwardingLogs();
-                loadForwardingLogs();
-                loadFailedForwardingLogs();
-            } catch (error) {
-                showToast(error.message || '重置转发游标失败', 'error');
-            } finally {
-                if (btn) {
-                    btn.disabled = false;
-                    btn.textContent = originalText;
-                }
-            }
-        }
-
-        function toggleAccountForwardingLogFilter() {
-            if (!currentForwardingLogAccountId) return;
-            loadAccountForwardingLogs();
-        }
-
-        function hideAccountForwardingLogs() {
-            hideModal('accountForwardingLogsModal');
         }
 
         // 隐藏刷新错误模态框
@@ -2660,7 +2078,7 @@ ${details}
                 return;
             }
 
-            nameEl.textContent = '';
+            nameEl.textContent = group.name || '';
             idBadgeEl.textContent = '';
             idBadgeEl.style.display = 'none';
         }
@@ -2722,17 +2140,73 @@ ${details}
         }
 
         // ==================== 主题与列表刷新相关 ====================
+        function resolveEffectiveTheme(preference) {
+            if (preference === 'dark' || preference === 'light') {
+                return preference;
+            }
+            return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
+                ? 'dark'
+                : 'light';
+        }
+
+        function applyThemePreference(preference, persist = false) {
+            const normalized = ['light', 'dark', 'system'].includes(preference) ? preference : 'system';
+            const effective = resolveEffectiveTheme(normalized);
+            document.documentElement.setAttribute('data-theme', effective);
+            document.documentElement.setAttribute('data-theme-pref', normalized);
+            if (persist) {
+                try {
+                    localStorage.setItem('theme', normalized);
+                } catch (e) {
+                    // ignore storage errors
+                }
+            }
+            const btn = document.getElementById('themeToggleBtn');
+            if (btn) {
+                const labelMap = { light: '浅色主题（点击切换深色）', dark: '深色主题（点击跟随系统）', system: '跟随系统（点击切换浅色）' };
+                btn.title = labelMap[normalized] || '切换主题';
+                btn.setAttribute('aria-label', btn.title);
+                btn.dataset.themePref = normalized;
+            }
+        }
+
         function initTheme() {
-            const savedTheme = localStorage.getItem('theme');
-            const currentTheme = savedTheme || 'light';
-            document.documentElement.setAttribute('data-theme', currentTheme);
+            let saved = 'system';
+            try {
+                saved = localStorage.getItem('theme') || 'system';
+            } catch (e) {
+                saved = 'system';
+            }
+            applyThemePreference(saved, false);
+            if (window.matchMedia) {
+                const media = window.matchMedia('(prefers-color-scheme: dark)');
+                const onChange = () => {
+                    if ((document.documentElement.getAttribute('data-theme-pref') || 'system') === 'system') {
+                        applyThemePreference('system', false);
+                    }
+                };
+                if (typeof media.addEventListener === 'function') {
+                    media.addEventListener('change', onChange);
+                }
+            }
         }
 
         function toggleTheme() {
-            const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-            const newTheme = isDark ? 'light' : 'dark';
-            document.documentElement.setAttribute('data-theme', newTheme);
-            localStorage.setItem('theme', newTheme);
+            const currentPref = document.documentElement.getAttribute('data-theme-pref') || 'system';
+            const effective = document.documentElement.getAttribute('data-theme') || 'light';
+            let nextPref = 'dark';
+            if (currentPref === 'light') {
+                nextPref = 'dark';
+            } else if (currentPref === 'dark') {
+                nextPref = 'system';
+            } else {
+                nextPref = effective === 'dark' ? 'light' : 'dark';
+            }
+            applyThemePreference(nextPref, true);
+            const names = { light: '已切换为浅色主题', dark: '已切换为深色主题', system: '已切换为跟随系统主题' };
+            if (typeof showToast === 'function') {
+                showToast(names[nextPref] || '主题已切换', 'success');
+            }
         }
 
         async function refreshCurrentAccountList() {

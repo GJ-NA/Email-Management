@@ -2749,3 +2749,132 @@
                 display: none;
             }
         }
+
+
+        /* ==================== 现代弹窗、表单与深色主题全面适配 ==================== */
+        .modal {
+            background-color: var(--skin-overlay);
+            backdrop-filter: blur(3px);
+        }
+
+        .modal-content {
+            background-color: var(--skin-surface);
+            border: 1px solid var(--skin-border-strong);
+            border-radius: 14px;
+            box-shadow: 0 24px 64px var(--skin-shadow-lg);
+            color: var(--skin-text);
+        }
+
+        .modal-header {
+            border-bottom: 1px solid var(--skin-border);
+        }
+
+        .modal-header h3 {
+            color: var(--skin-text);
+            font-weight: 650;
+            letter-spacing: -0.01em;
+        }
+
+        .modal-footer {
+            border-top: 1px solid var(--skin-border);
+            background: var(--skin-surface-muted);
+        }
+
+        .modal-close {
+            color: var(--skin-text-soft);
+            border-radius: 7px;
+        }
+
+        .modal-close:hover {
+            background: var(--skin-surface-hover);
+            color: var(--skin-text);
+        }
+
+        .form-label {
+            color: var(--skin-text);
+        }
+
+        .form-hint {
+            color: var(--skin-text-soft);
+        }
+
+        .form-input,
+        .form-select,
+        .form-textarea {
+            background-color: var(--skin-surface);
+            border-color: var(--skin-border-strong);
+            color: var(--skin-text);
+            border-radius: 9px;
+        }
+
+        .form-input:focus,
+        .form-select:focus,
+        .form-textarea:focus {
+            border-color: var(--skin-accent);
+            box-shadow: 0 0 0 3px var(--skin-ring);
+        }
+
+        .btn-primary {
+            background: var(--skin-accent);
+            border-color: var(--skin-accent);
+            color: #ffffff;
+            border-radius: 8px;
+        }
+
+        .btn-primary:hover {
+            background: var(--skin-accent-hover);
+            border-color: var(--skin-accent-hover);
+        }
+
+        .btn-secondary {
+            background: var(--skin-surface);
+            border-color: var(--skin-border-strong);
+            color: var(--skin-text);
+            border-radius: 8px;
+        }
+
+        .btn-secondary:hover {
+            background: var(--skin-surface-hover);
+        }
+
+        .toast {
+            border-radius: 10px;
+            box-shadow: 0 12px 32px var(--skin-shadow-lg);
+        }
+
+        :root[data-theme="dark"] .settings-sidebar-card,
+        :root[data-theme="dark"] .settings-panel,
+        :root[data-theme="dark"] .settings-choice-card,
+        :root[data-theme="dark"] .settings-toggle--card,
+        :root[data-theme="dark"] .refresh-snapshot-card,
+        :root[data-theme="dark"] .refresh-toolbar,
+        :root[data-theme="dark"] .refresh-log-panel,
+        :root[data-theme="dark"] .refresh-list-panel,
+        :root[data-theme="dark"] .edit-account-card,
+        :root[data-theme="dark"] .edit-account-section,
+        :root[data-theme="dark"] .import-account-defaults,
+        :root[data-theme="dark"] .import-account-source,
+        :root[data-theme="dark"] .batch-action-bar {
+            background: var(--skin-surface-muted);
+            border-color: var(--skin-border);
+            color: var(--skin-text);
+        }
+
+        :root[data-theme="dark"] .settings-sidebar-link strong,
+        :root[data-theme="dark"] .settings-section-head h4,
+        :root[data-theme="dark"] .refresh-snapshot-card__value,
+        :root[data-theme="dark"] .refresh-list-panel__title {
+            color: var(--skin-text);
+        }
+
+        :root[data-theme="dark"] .settings-sidebar-link:hover,
+        :root[data-theme="dark"] .settings-sidebar-link.is-active {
+            background: var(--skin-surface-active);
+            border-color: var(--skin-accent-border);
+        }
+
+        :root[data-theme="dark"] .settings-sidebar-link span,
+        :root[data-theme="dark"] .settings-section-head p,
+        :root[data-theme="dark"] .settings-note {
+            color: var(--skin-text-muted);
+        }
