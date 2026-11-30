@@ -625,6 +625,182 @@ class AuditFixesFrontendContractsTests(unittest.TestCase):
         self.assertIn('clearEmailDetailCacheForAccount(currentAccount);', emails_js)
         self.assertNotIn('executeDeleteEmails(', emails_js)
 
+    def test_verify_reuses_token_cache_and_respects_imap_channel(self):
+        email_management.clear_mail_runtime_caches()
+
+        # 1. Graph channel: test_refresh_token warms access_token cache -> get_emails_graph makes 0 extra token requests
+        class FakeResp:
+            def __init__(self, status_code, payload):
+                self.status_code = status_code
+                self._payload = payload
+                self.headers = {}
+                self.text = str(payload)
+            def json(self):
+                return self._payload
+
+        token_calls = 0
+        def fake_graph_token(*args, **kwargs):
+            nonlocal token_calls
+            token_calls += 1
+            return FakeResp(200, {'access_token': 'warm-verify-tok', 'expires_in': 3600})
+
+        account_graph = {
+            'id': 101,
+            'email': 'graph-verify@outlook.com',
+            'client_id': 'cid-vg',
+            'refresh_token': 'rt-vg',
+            'account_type': 'outlook',
+            'authorizationtype': 'graph',
+            '_proxy_resolved': True,
+            'proxy_url': '',
+            'fallback_proxy_url_1': '',
+            'fallback_proxy_url_2': '',
+        }
+        with patch.object(email_management, 'decrypt_data', side_effect=lambda v: v), \
+             patch.object(email_management, 'request_graph_token_response', side_effect=fake_graph_token), \
+             patch.object(email_management, 'get_with_proxy_fallback', return_value=FakeResp(200, {'value': []})):
+            res_g = email_management.verify_one_account(account_graph, probe_imap=True)
+        self.assertEqual(res_g['verify_status'], 'graph_ok')
+        self.assertEqual(token_calls, 1, 'verify_one_account should reuse cached access_token for Graph inbox probe')
+
+        # 2. IMAP channel: when test_refresh_token succeeds via imap, probe IMAP directly without calling Graph
+        account_imap = dict(account_graph, id=102, email='imap-verify@outlook.com', authorizationtype='imap')
+        with patch.object(email_management, 'decrypt_data', side_effect=lambda v: v), \
+             patch.object(email_management, 'test_refresh_token', return_value=(True, None, '', 'imap')), \
+             patch.object(email_management, 'get_emails_graph') as graph_probe_mock, \
+             patch.object(email_management, 'get_emails_imap', return_value={'success': True, 'emails': []}) as imap_probe_mock:
+            res_i = email_management.verify_one_account(account_imap, probe_imap=True)
+        self.assertEqual(res_i['verify_status'], 'imap_ok')
+        graph_probe_mock.assert_not_called()
+        imap_probe_mock.assert_called_once()
+
+    def test_verify_syncs_refresh_status_classifies_errors_and_supports_stop(self):
+        # Error classifier check
+        self.assertTrue(email_management.is_transient_mail_error('Connection timed out via proxy'))
+        self.assertFalse(email_management.is_transient_mail_error('AADSTS70000: invalid_grant'))
+        self.assertTrue(email_management.is_permanent_mail_auth_error('AADSTS70000: invalid_grant'))
+
+        # Verify persistence syncs last_refresh_status & last_refresh_at
+        app = email_management.app
+        client = app.test_client()
+        with app.app_context():
+            email_management.init_db()
+            db = email_management.get_db()
+            db.execute("DELETE FROM accounts WHERE email = 'sync-verify@outlook.com'")
+            cursor = db.execute(
+                '''
+                INSERT INTO accounts (email, password, client_id, refresh_token, group_id, status, account_type)
+                VALUES ('sync-verify@outlook.com', '', 'cid', 'rt', 1, 'active', 'outlook')
+                '''
+            )
+            account_id = int(cursor.lastrowid)
+            db.commit()
+            email_management.persist_verify_result(db, {
+                'id': account_id,
+                'email': 'sync-verify@outlook.com',
+                'verify_status': 'graph_ok',
+                'verify_imap_status': 'not_run',
+                'error': '',
+                'latency_ms': 120,
+                'authorizationtype': 'graph',
+            })
+            db.commit()
+            row = db.execute(
+                'SELECT verify_status, last_refresh_status, last_refresh_at FROM accounts WHERE id = ?',
+                (account_id,),
+            ).fetchone()
+            self.assertEqual(row['verify_status'], 'graph_ok')
+            self.assertEqual(row['last_refresh_status'], 'success')
+            self.assertIsNotNone(row['last_refresh_at'])
+            session_version = email_management.get_login_session_version()
+
+        with client.session_transaction() as sess:
+            sess['logged_in'] = True
+            sess['login_session_version'] = session_version
+            sess[email_management.LOGIN_SESSION_EXPIRATION_KEY] = email_management.LOGIN_SESSION_PERMANENT_OPTION
+
+        # Stop endpoint check
+        import threading
+        task_id = 'test-stop-verify-task'
+        stop_ev = threading.Event()
+        with email_management.verify_tasks_lock:
+            email_management.verify_tasks[task_id] = {
+                'task_id': task_id,
+                'status': 'running',
+                'total': 10,
+                'completed': 2,
+                'network_error_count': 0,
+                'results': [],
+                'stop_event': stop_ev,
+                'stop_requested': False,
+                'created_at': 1e12,
+                'updated_at': 1e12,
+            }
+        try:
+            stop_resp = client.post(f'/api/accounts/verify-selected/{task_id}/stop')
+            self.assertEqual(stop_resp.status_code, 200)
+            self.assertTrue(stop_resp.get_json()['success'])
+            self.assertTrue(stop_ev.is_set())
+        finally:
+            with email_management.verify_tasks_lock:
+                email_management.verify_tasks.pop(task_id, None)
+
+    def test_refresh_skip_recent_days_and_concurrency_settings(self):
+        app = email_management.app
+        client = app.test_client()
+        with app.app_context():
+            email_management.init_db()
+            session_version = email_management.get_login_session_version()
+        with client.session_transaction() as sess:
+            sess['logged_in'] = True
+            sess['login_session_version'] = session_version
+            sess[email_management.LOGIN_SESSION_EXPIRATION_KEY] = email_management.LOGIN_SESSION_PERMANENT_OPTION
+
+        put_resp = client.put(
+            '/api/settings',
+            json={
+                'refresh_concurrency': 12,
+                'verify_concurrency': 10,
+                'refresh_skip_recent_days': 7,
+            },
+        )
+        self.assertEqual(put_resp.status_code, 200)
+        self.assertTrue(put_resp.get_json()['success'])
+
+        get_resp = client.get('/api/settings')
+        settings = get_resp.get_json()['settings']
+        self.assertEqual(settings['refresh_concurrency'], '12')
+        self.assertEqual(settings['verify_concurrency'], '10')
+        self.assertEqual(settings['refresh_skip_recent_days'], '7')
+
+        from datetime import datetime, timedelta, timezone
+        recent_ts = (datetime.now(timezone.utc) - timedelta(days=1)).strftime('%Y-%m-%d %H:%M:%S')
+        old_ts = (datetime.now(timezone.utc) - timedelta(days=20)).strftime('%Y-%m-%d %H:%M:%S')
+        sample_accounts = [
+            {'id': 1, 'email': 'recent@outlook.com', 'last_refresh_status': 'success', 'last_refresh_at': recent_ts},
+            {'id': 2, 'email': 'stale@outlook.com', 'last_refresh_status': 'success', 'last_refresh_at': old_ts},
+            {'id': 3, 'email': 'failed@outlook.com', 'last_refresh_status': 'failed', 'last_refresh_at': recent_ts},
+            {'id': 4, 'email': 'never@outlook.com', 'last_refresh_status': '', 'last_refresh_at': ''},
+        ]
+        to_refresh, skipped = email_management.filter_accounts_skip_recent_refresh(sample_accounts, 7)
+        self.assertEqual([a['id'] for a in skipped], [1])
+        self.assertEqual([a['id'] for a in to_refresh], [2, 3, 4])
+
+    def test_live_task_progress_bar_and_concurrency_ui_contract(self):
+        layout_html = (ROOT_DIR / 'templates' / 'partials' / 'index' / 'layout.html').read_text(encoding='utf-8')
+        dialogs_html = (ROOT_DIR / 'templates' / 'partials' / 'index' / 'dialogs-management.html').read_text(encoding='utf-8')
+        batch_js = (ROOT_DIR / 'static' / 'js' / 'index' / '10-batch-actions.js').read_text(encoding='utf-8')
+        verify_js = (ROOT_DIR / 'static' / 'js' / 'index' / '13-verify.js').read_text(encoding='utf-8')
+
+        self.assertIn('id="accountLiveTaskBar"', layout_html)
+        self.assertIn('id="accountLiveTaskStopBtn"', layout_html)
+        self.assertIn('onclick="stopActiveAccountBatchTask()"', layout_html)
+        self.assertIn('id="refreshConcurrency"', dialogs_html)
+        self.assertIn('id="verifyConcurrency"', dialogs_html)
+        self.assertIn('id="refreshSkipRecentDays"', dialogs_html)
+        self.assertIn('async function stopActiveAccountBatchTask()', batch_js)
+        self.assertIn('setAccountBatchStopUrl(created.stop_url)', verify_js)
+
 
 if __name__ == '__main__':
     unittest.main()

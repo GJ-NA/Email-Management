@@ -111,12 +111,36 @@
                                 <div class="form-hint">关闭后将不会自动执行定时刷新任务。</div>
                             </div>
                             <div class="form-group">
-                                    <label class="form-label">刷新批次间隔</label>
+                                <label class="form-label">刷新批次间隔</label>
                                 <div class="input-inline">
                                     <input type="number" class="form-input" id="refreshDelaySeconds" min="0" max="60" value="5" placeholder="5">
                                     <span>秒</span>
                                 </div>
-                                <div class="form-hint">并发刷新时为批次之间的等待时间；设置为 0 可取消等待。</div>
+                                <div class="form-hint">设为 <code>0</code> 秒将自动启用滑动窗口并发（完成一个立刻补下一个，速度最快）。</div>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Token 刷新并发数</label>
+                                <div class="input-inline">
+                                    <input type="number" class="form-input" id="refreshConcurrency" min="1" max="16" value="8" placeholder="8">
+                                    <span>路</span>
+                                </div>
+                                <div class="form-hint">范围 1–16，建议 8–12 路；过多可能触发微软限流。</div>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">批量验活并发数</label>
+                                <div class="input-inline">
+                                    <input type="number" class="form-input" id="verifyConcurrency" min="1" max="16" value="8" placeholder="8">
+                                    <span>路</span>
+                                </div>
+                                <div class="form-hint">控制批量验活同时探测的账号数量（1–16）。</div>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">跳过近期已刷新</label>
+                                <div class="input-inline">
+                                    <input type="number" class="form-input" id="refreshSkipRecentDays" min="0" max="90" value="0" placeholder="0">
+                                    <span>天</span>
+                                </div>
+                                <div class="form-hint">填 <code>0</code> 不跳过；例如填 <code>7</code> 则跳过 7 天内已成功刷新/验活的账号。</div>
                             </div>
                         </div>
 

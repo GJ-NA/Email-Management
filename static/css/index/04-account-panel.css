@@ -2593,6 +2593,203 @@
         }
 
 
+        /* ==================== 账号列表上方显式实时进度条 ==================== */
+        .account-live-task-bar {
+            flex-shrink: 0;
+            margin: 8px 8px 0;
+            padding: 10px 12px;
+            border: 1px solid var(--skin-accent-border);
+            border-radius: 10px;
+            background: var(--skin-surface);
+            box-shadow: 0 4px 12px var(--skin-shadow);
+            display: flex;
+            flex-direction: column;
+            gap: 7px;
+        }
+
+        .account-live-task-bar[hidden] {
+            display: none !important;
+        }
+
+        .account-live-task-bar[data-status="completed"] {
+            border-color: rgba(22, 163, 74, 0.35);
+        }
+
+        .account-live-task-bar[data-status="stopped"] {
+            border-color: rgba(217, 119, 6, 0.38);
+        }
+
+        .account-live-task-bar[data-status="error"] {
+            border-color: rgba(220, 38, 38, 0.38);
+        }
+
+        .account-live-task-bar__top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            min-width: 0;
+        }
+
+        .account-live-task-bar__title-wrap {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            min-width: 0;
+            flex: 1;
+        }
+
+        .account-live-task-bar__dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: var(--skin-accent);
+            flex-shrink: 0;
+            animation: live-task-pulse 1.2s ease-in-out infinite;
+        }
+
+        .account-live-task-bar[data-status="completed"] .account-live-task-bar__dot {
+            background: #16a34a;
+            animation: none;
+        }
+
+        .account-live-task-bar[data-status="stopped"] .account-live-task-bar__dot {
+            background: #d97706;
+            animation: none;
+        }
+
+        .account-live-task-bar[data-status="error"] .account-live-task-bar__dot {
+            background: #dc2626;
+            animation: none;
+        }
+
+        @keyframes live-task-pulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.45; transform: scale(0.85); }
+        }
+
+        .account-live-task-bar__title {
+            font-size: 12px;
+            font-weight: 650;
+            color: var(--skin-text);
+            white-space: nowrap;
+        }
+
+        .account-live-task-bar__count {
+            font-size: 11.5px;
+            font-weight: 600;
+            color: var(--skin-accent);
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+
+        .account-live-task-bar[data-status="completed"] .account-live-task-bar__count {
+            color: #16a34a;
+        }
+
+        .account-live-task-bar__actions {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            flex-shrink: 0;
+        }
+
+        .account-live-task-bar__stop-btn {
+            height: 22px;
+            padding: 0 8px;
+            border-radius: 6px;
+            border: 1px solid rgba(220, 38, 38, 0.35);
+            background: var(--skin-danger-soft);
+            color: var(--skin-danger);
+            font-size: 11px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background-color 0.14s, opacity 0.14s;
+        }
+
+        .account-live-task-bar__stop-btn:hover:not(:disabled) {
+            background: rgba(220, 38, 38, 0.18);
+        }
+
+        .account-live-task-bar__stop-btn:disabled {
+            opacity: 0.55;
+            cursor: not-allowed;
+        }
+
+        .account-live-task-bar__close-btn {
+            width: 22px;
+            height: 22px;
+            padding: 0;
+            border: none;
+            border-radius: 6px;
+            background: transparent;
+            color: var(--skin-text-muted);
+            font-size: 15px;
+            line-height: 1;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .account-live-task-bar__close-btn:hover {
+            background: var(--skin-surface-hover);
+            color: var(--skin-text);
+        }
+
+        .account-live-task-bar__track {
+            width: 100%;
+            height: 6px;
+            border-radius: 999px;
+            background: var(--skin-surface-soft);
+            overflow: hidden;
+        }
+
+        .account-live-task-bar__fill {
+            width: 0%;
+            height: 100%;
+            border-radius: inherit;
+            background: linear-gradient(90deg, var(--skin-accent) 0%, #60a5fa 100%);
+            transition: width 0.22s ease;
+        }
+
+        .account-live-task-bar[data-status="completed"] .account-live-task-bar__fill {
+            background: linear-gradient(90deg, #16a34a 0%, #4ade80 100%);
+        }
+
+        .account-live-task-bar[data-status="stopped"] .account-live-task-bar__fill {
+            background: linear-gradient(90deg, #d97706 0%, #fbbf24 100%);
+        }
+
+        .account-live-task-bar[data-status="error"] .account-live-task-bar__fill {
+            background: linear-gradient(90deg, #dc2626 0%, #f87171 100%);
+        }
+
+        .account-live-task-bar__meta {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            min-width: 0;
+            font-size: 11px;
+            color: var(--skin-text-muted);
+        }
+
+        .account-live-task-bar__stats {
+            white-space: nowrap;
+            font-variant-numeric: tabular-nums;
+            flex-shrink: 0;
+        }
+
+        .account-live-task-bar__email {
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            text-align: right;
+            color: var(--skin-text-soft);
+        }
+
         /* ==================== 账号列表与卡片深浅双主题最终对齐 ==================== */
         .account-list {
             background-color: var(--skin-surface-muted) !important;

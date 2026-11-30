@@ -1308,6 +1308,12 @@
 
                     document.getElementById('refreshIntervalDays').value = data.settings.refresh_interval_days || '30';
                     document.getElementById('refreshDelaySeconds').value = data.settings.refresh_delay_seconds || '5';
+                    const refreshConcurrencyInput = document.getElementById('refreshConcurrency');
+                    if (refreshConcurrencyInput) refreshConcurrencyInput.value = data.settings.refresh_concurrency || '8';
+                    const verifyConcurrencyInput = document.getElementById('verifyConcurrency');
+                    if (verifyConcurrencyInput) verifyConcurrencyInput.value = data.settings.verify_concurrency || '8';
+                    const skipRecentDaysInput = document.getElementById('refreshSkipRecentDays');
+                    if (skipRecentDaysInput) skipRecentDaysInput.value = data.settings.refresh_skip_recent_days || '0';
                     document.getElementById('refreshCron').value = data.settings.refresh_cron || '0 2 * * *';
                     document.getElementById('enableScheduledRefresh').checked = data.settings.enable_scheduled_refresh !== 'false';
                     document.getElementById('settingsShowAccountCreatedAt').checked = String(data.settings.show_account_created_at) !== 'false';
@@ -1333,6 +1339,9 @@
             const externalApiKey = document.getElementById('settingsExternalApiKey').value.trim();
             const refreshDays = document.getElementById('refreshIntervalDays').value;
             const refreshDelay = document.getElementById('refreshDelaySeconds').value;
+            const refreshConcurrencyRaw = document.getElementById('refreshConcurrency')?.value ?? '8';
+            const verifyConcurrencyRaw = document.getElementById('verifyConcurrency')?.value ?? '8';
+            const refreshSkipRecentDaysRaw = document.getElementById('refreshSkipRecentDays')?.value ?? '0';
             const refreshCron = document.getElementById('refreshCron').value.trim();
             const appTimeZone = document.getElementById('settingsAppTimezone').value.trim();
             const strategy = document.querySelector('input[name="refreshStrategy"]:checked').value;
@@ -1371,6 +1380,9 @@
 
             const days = parseInt(refreshDays, 10);
             const delay = parseInt(refreshDelay, 10);
+            const refreshConcurrency = parseInt(refreshConcurrencyRaw, 10);
+            const verifyConcurrency = parseInt(verifyConcurrencyRaw, 10);
+            const skipRecentDays = parseInt(refreshSkipRecentDaysRaw, 10);
             if (Number.isNaN(days) || days < 1 || days > 90) {
                 showToast('刷新周期必须在 1-90 天之间', 'error');
                 return;
@@ -1379,6 +1391,21 @@
                 showToast('刷新间隔必须在 0-60 秒之间', 'error');
                 return;
             }
+            if (Number.isNaN(refreshConcurrency) || refreshConcurrency < 1 || refreshConcurrency > 16) {
+                showToast('Token 刷新并发数必须在 1-16 之间', 'error');
+                return;
+            }
+            if (Number.isNaN(verifyConcurrency) || verifyConcurrency < 1 || verifyConcurrency > 16) {
+                showToast('批量验活并发数必须在 1-16 之间', 'error');
+                return;
+            }
+            if (Number.isNaN(skipRecentDays) || skipRecentDays < 0 || skipRecentDays > 90) {
+                showToast('跳过近期已刷新天数必须在 0-90 天之间', 'error');
+                return;
+            }
+            settings.refresh_concurrency = refreshConcurrency;
+            settings.verify_concurrency = verifyConcurrency;
+            settings.refresh_skip_recent_days = skipRecentDays;
             if (!isValidAppTimeZone(appTimeZone)) {
                 showToast('Invalid time zone', 'error');
                 return;

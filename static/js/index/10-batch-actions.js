@@ -16,7 +16,10 @@
             success: 0,
             failed: 0,
             skipped: 0,
+            networkErrors: 0,
             currentEmail: '',
+            stopUrl: '',
+            stopRequested: false,
             source: null,
         };
 
@@ -26,9 +29,6 @@
             const count = document.getElementById('accountBatchProgressCount');
             const bar = document.getElementById('accountBatchProgressBar');
             const detail = document.getElementById('accountBatchProgressDetail');
-            if (!container || !label || !count || !bar || !detail) {
-                return;
-            }
 
             const total = Math.max(0, Number(accountBatchProgressState.total) || 0);
             const completed = Math.min(
@@ -37,30 +37,84 @@
             );
             const percentage = total > 0 ? Math.min(100, Math.round((completed / total) * 100)) : 0;
             const statusText = accountBatchProgressState.status === 'completed'
-                ? '已完成'
+                ? `${accountBatchProgressState.label || '任务'}已完成`
                 : accountBatchProgressState.status === 'stopped'
-                    ? '已停止'
+                    ? `${accountBatchProgressState.label || '任务'}已停止`
                     : accountBatchProgressState.status === 'error'
-                        ? '执行失败'
-                        : accountBatchProgressState.label || '处理中';
+                        ? `${accountBatchProgressState.label || '任务'}失败`
+                        : accountBatchProgressState.stopRequested
+                            ? '正在停止...'
+                            : `${accountBatchProgressState.label || '处理中'}中`;
+
+            const statsParts = [];
+            if (accountBatchProgressState.kind === 'verify') {
+                statsParts.push(`有效 ${accountBatchProgressState.success}`);
+                const permanentFailed = Math.max(0, accountBatchProgressState.failed - accountBatchProgressState.networkErrors);
+                if (permanentFailed > 0 || accountBatchProgressState.networkErrors === 0) {
+                    statsParts.push(`失效 ${permanentFailed}`);
+                }
+                if (accountBatchProgressState.networkErrors > 0) {
+                    statsParts.push(`网络异常 ${accountBatchProgressState.networkErrors}`);
+                }
+            } else {
+                statsParts.push(`成功 ${accountBatchProgressState.success}`);
+                statsParts.push(`失败 ${accountBatchProgressState.failed}`);
+                if (accountBatchProgressState.skipped > 0) {
+                    statsParts.push(`跳过 ${accountBatchProgressState.skipped}`);
+                }
+            }
+
             const detailParts = [];
             if (accountBatchProgressState.currentEmail) {
                 detailParts.push(accountBatchProgressState.currentEmail);
             }
             if (accountBatchProgressState.success || accountBatchProgressState.failed || accountBatchProgressState.skipped) {
-                detailParts.push(
-                    `成功 ${accountBatchProgressState.success}`,
-                    `失败 ${accountBatchProgressState.failed}`,
-                    `跳过 ${accountBatchProgressState.skipped}`,
-                );
+                detailParts.push(...statsParts);
             }
 
-            label.textContent = statusText;
-            count.textContent = `${completed} / ${total}`;
-            bar.style.width = `${percentage}%`;
-            bar.parentElement?.setAttribute('aria-valuenow', String(percentage));
-            detail.textContent = detailParts.join(' · ');
-            container.hidden = !accountBatchProgressState.kind;
+            if (container && label && count && bar && detail) {
+                label.textContent = statusText;
+                count.textContent = `${completed} / ${total}`;
+                bar.style.width = `${percentage}%`;
+                bar.parentElement?.setAttribute('aria-valuenow', String(percentage));
+                detail.textContent = detailParts.join(' · ');
+                container.hidden = !accountBatchProgressState.kind;
+            }
+
+            // 同步更新账号列表上方显式常驻实时进度条
+            const liveBar = document.getElementById('accountLiveTaskBar');
+            if (liveBar) {
+                const visible = Boolean(accountBatchProgressState.kind);
+                liveBar.hidden = !visible;
+                liveBar.dataset.status = accountBatchProgressState.status || 'idle';
+                const liveTitle = document.getElementById('accountLiveTaskTitle');
+                const liveCount = document.getElementById('accountLiveTaskCount');
+                const liveFill = document.getElementById('accountLiveTaskFill');
+                const liveStats = document.getElementById('accountLiveTaskStats');
+                const liveEmail = document.getElementById('accountLiveTaskEmail');
+                const liveStopBtn = document.getElementById('accountLiveTaskStopBtn');
+                const liveCloseBtn = document.getElementById('accountLiveTaskCloseBtn');
+
+                if (liveTitle) liveTitle.textContent = statusText;
+                if (liveCount) liveCount.textContent = `${completed} / ${total} · ${percentage}%`;
+                if (liveFill) {
+                    liveFill.style.width = `${percentage}%`;
+                    liveFill.parentElement?.setAttribute('aria-valuenow', String(percentage));
+                }
+                if (liveStats) liveStats.textContent = statsParts.join(' · ');
+                if (liveEmail) {
+                    liveEmail.textContent = accountBatchProgressState.currentEmail || '';
+                    liveEmail.title = accountBatchProgressState.currentEmail || '';
+                }
+                if (liveStopBtn) {
+                    liveStopBtn.hidden = !accountBatchProgressState.active;
+                    liveStopBtn.disabled = !accountBatchProgressState.active || accountBatchProgressState.stopRequested;
+                    liveStopBtn.textContent = accountBatchProgressState.stopRequested ? '停止中...' : '停止';
+                }
+                if (liveCloseBtn) {
+                    liveCloseBtn.hidden = accountBatchProgressState.active;
+                }
+            }
 
             const buttonId = accountBatchProgressState.kind === 'verify'
                 ? 'batchVerifyAccountsBtn'
@@ -88,10 +142,50 @@
                 success: 0,
                 failed: 0,
                 skipped: 0,
+                networkErrors: 0,
                 currentEmail: '',
+                stopUrl: '',
+                stopRequested: false,
                 source: null,
             });
             renderAccountBatchProgress();
+        }
+
+        function setAccountBatchStopUrl(stopUrl) {
+            accountBatchProgressState.stopUrl = String(stopUrl || '').trim();
+            renderAccountBatchProgress();
+        }
+
+        async function stopActiveAccountBatchTask() {
+            if (!accountBatchProgressState.active || accountBatchProgressState.stopRequested) {
+                return;
+            }
+            const stopEndpoint = accountBatchProgressState.kind === 'verify'
+                ? accountBatchProgressState.stopUrl
+                : '/api/accounts/stop-full-refresh';
+            if (!stopEndpoint) {
+                showToast('当前任务暂不支持停止', 'warning');
+                return;
+            }
+
+            accountBatchProgressState.stopRequested = true;
+            renderAccountBatchProgress();
+
+            try {
+                const response = await fetch(stopEndpoint, { method: 'POST' });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok || data.success === false) {
+                    accountBatchProgressState.stopRequested = false;
+                    renderAccountBatchProgress();
+                    showToast(data.error || data.message || '停止任务失败', 'error');
+                    return;
+                }
+                showToast(data.message || '已请求停止，等待当前进行中的账号完成', 'warning');
+            } catch (error) {
+                accountBatchProgressState.stopRequested = false;
+                renderAccountBatchProgress();
+                showToast('停止请求失败，请重试', 'error');
+            }
         }
 
         function updateAccountBatchProgress(data = {}) {
@@ -112,6 +206,7 @@
                 ['success', 'success_count'],
                 ['failed', 'failed_count'],
                 ['skipped', 'skipped_count'],
+                ['networkErrors', 'network_error_count'],
             ]) {
                 const value = Number(data[sourceKey]);
                 if (Number.isFinite(value) && value >= 0) {
@@ -127,6 +222,7 @@
         function finishAccountBatchProgress(status = 'completed', data = {}) {
             updateAccountBatchProgress(data);
             accountBatchProgressState.active = false;
+            accountBatchProgressState.stopRequested = false;
             accountBatchProgressState.status = status;
             if (status === 'completed' && accountBatchProgressState.total > 0) {
                 accountBatchProgressState.completed = accountBatchProgressState.total;
@@ -148,7 +244,10 @@
                 success: 0,
                 failed: 0,
                 skipped: 0,
+                networkErrors: 0,
                 currentEmail: '',
+                stopUrl: '',
+                stopRequested: false,
                 source: null,
             });
             renderAccountBatchProgress();
@@ -1117,6 +1216,7 @@
             btn.dataset.loading = 'true';
             setAccountBatchButtonLabel(btn, '刷新中...');
 
+            closeAccountBatchMenu();
             startAccountBatchProgress('refresh', refreshableCount, '刷新 Token');
 
             try {

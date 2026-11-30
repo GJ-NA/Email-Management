@@ -26,6 +26,9 @@ async function verifySelectedAccounts() {
         setVerifyButtonLabel(button, '验活中...');
     }
 
+    if (typeof closeAccountBatchMenu === 'function') {
+        closeAccountBatchMenu();
+    }
     startAccountBatchProgress('verify', accountIds.length, '批量验活');
 
     try {
@@ -40,10 +43,13 @@ async function verifySelectedAccounts() {
             handleApiError(created, '批量验活失败');
             return;
         }
+        if (created.stop_url && typeof setAccountBatchStopUrl === 'function') {
+            setAccountBatchStopUrl(created.stop_url);
+        }
 
         let finished = false;
-        for (let attempt = 0; attempt < 600; attempt += 1) {
-            await new Promise(resolve => setTimeout(resolve, 700));
+        for (let attempt = 0; attempt < 900; attempt += 1) {
+            await new Promise(resolve => setTimeout(resolve, 600));
             const statusResponse = await fetch(created.status_url);
             const status = await statusResponse.json();
             if (!status.success) {
@@ -61,25 +67,34 @@ async function verifySelectedAccounts() {
                 'pop3_password_ok',
             ].includes(item.verify_status)).length;
             const failed = results.length - ok;
+            const networkErrors = Number(status.network_error_count) || results.filter(item => item.error_category === 'network').length;
             updateAccountBatchProgress({
                 total: status.total,
                 completed: status.completed,
                 success_count: ok,
                 failed_count: failed,
+                network_error_count: networkErrors,
                 email: results.at(-1)?.email || '',
             });
-            if (status.status === 'completed' || status.status === 'failed') {
+            if (status.status === 'completed' || status.status === 'stopped' || status.status === 'failed') {
+                const finalState = status.status === 'completed'
+                    ? 'completed'
+                    : (status.status === 'stopped' ? 'stopped' : 'error');
                 finishAccountBatchProgress(
-                    status.status === 'completed' ? 'completed' : 'error',
+                    finalState,
                     {
                         total: status.total,
                         completed: status.completed,
                         success_count: ok,
                         failed_count: failed,
+                        network_error_count: networkErrors,
                         email: results.at(-1)?.email || '',
                     },
                 );
-                showToast(`验活完成：成功 ${ok}，失败 ${failed}`, failed ? 'warning' : 'success');
+                const permanentFailed = Math.max(0, failed - networkErrors);
+                const networkSuffix = networkErrors > 0 ? `，网络异常 ${networkErrors}` : '';
+                const summaryPrefix = status.status === 'stopped' ? '验活已停止' : '验活完成';
+                showToast(`${summaryPrefix}：有效 ${ok}，失效 ${permanentFailed}${networkSuffix}`, failed || status.status === 'stopped' ? 'warning' : 'success');
                 finished = true;
                 if (typeof refreshVisibleAccountList === 'function') {
                     await refreshVisibleAccountList(true);

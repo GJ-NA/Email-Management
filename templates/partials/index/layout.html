@@ -400,6 +400,27 @@
                 </div>
             </div>
 
+            <div class="account-live-task-bar" id="accountLiveTaskBar" hidden aria-live="polite" aria-label="批量任务实时进度">
+                <div class="account-live-task-bar__top">
+                    <div class="account-live-task-bar__title-wrap">
+                        <span class="account-live-task-bar__dot" id="accountLiveTaskDot" aria-hidden="true"></span>
+                        <span class="account-live-task-bar__title" id="accountLiveTaskTitle">批量任务</span>
+                        <span class="account-live-task-bar__count" id="accountLiveTaskCount">0 / 0 · 0%</span>
+                    </div>
+                    <div class="account-live-task-bar__actions">
+                        <button type="button" class="account-live-task-bar__stop-btn" id="accountLiveTaskStopBtn" onclick="stopActiveAccountBatchTask()">停止</button>
+                        <button type="button" class="account-live-task-bar__close-btn" id="accountLiveTaskCloseBtn" onclick="clearAccountBatchProgress()" title="关闭进度条" aria-label="关闭进度条" hidden>&times;</button>
+                    </div>
+                </div>
+                <div class="account-live-task-bar__track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="批量任务实时完成进度">
+                    <div class="account-live-task-bar__fill" id="accountLiveTaskFill"></div>
+                </div>
+                <div class="account-live-task-bar__meta">
+                    <span class="account-live-task-bar__stats" id="accountLiveTaskStats"></span>
+                    <span class="account-live-task-bar__email" id="accountLiveTaskEmail"></span>
+                </div>
+            </div>
+
             <div class="account-list" id="accountList">
                 <div class="empty-state">
                     <div class="empty-state-text">请从左侧选择一个分组</div>

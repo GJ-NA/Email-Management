@@ -696,20 +696,37 @@ def _build_refresh_token_result(success: bool, error_message: Optional[str],
     return result
 
 
+def _retry_transient_http_token_request(request_fn):
+    response = request_fn()
+    if getattr(response, 'status_code', None) in (429, 502, 503, 504):
+        retry_after = 0.6
+        try:
+            header_val = getattr(response, 'headers', None) or {}
+            if hasattr(header_val, 'get') and header_val.get('Retry-After'):
+                retry_after = min(3.0, max(0.3, float(header_val.get('Retry-After'))))
+        except Exception:
+            retry_after = 0.6
+        time.sleep(retry_after)
+        response = request_fn()
+    return response
+
+
 def test_refresh_token(client_id: str, refresh_token: str, proxy_url: str = None,
                        fallback_proxy_urls: List[str] = None,
                        authorizationtype: Any = '', return_channel: bool = False):
-    """测试 refresh token；默认返回旧版三元组，可选返回实际成功通道。"""
+    """测试 refresh token；成功时缓存 access_token 供验活收件探测与后续读信直接复用。"""
     errors: List[str] = []
     for channel in get_account_authorization_channel_order(authorizationtype):
         if channel == 'graph':
             try:
-                response = request_graph_token_response(
-                    client_id,
-                    refresh_token,
-                    proxy_url=proxy_url,
-                    fallback_proxy_urls=fallback_proxy_urls,
-                    include_original_scope_fallback=True,
+                response = _retry_transient_http_token_request(
+                    lambda: request_graph_token_response(
+                        client_id,
+                        refresh_token,
+                        proxy_url=proxy_url,
+                        fallback_proxy_urls=fallback_proxy_urls,
+                        include_original_scope_fallback=True,
+                    )
                 )
             except Exception as exc:
                 errors.append(f"Graph 刷新请求异常: {str(exc)}")
@@ -720,10 +737,22 @@ def test_refresh_token(client_id: str, refresh_token: str, proxy_url: str = None
                     payload = response.json()
                 except Exception:
                     payload = {}
+                rotated = str(payload.get('refresh_token') or '').strip()
+                access_token = str(payload.get('access_token') or '').strip()
+                if access_token:
+                    cache_mail_access_token(
+                        'graph',
+                        client_id,
+                        rotated or refresh_token,
+                        access_token,
+                        expires_in=payload.get('expires_in'),
+                        proxy_url=proxy_url,
+                        fallback_proxy_urls=fallback_proxy_urls,
+                    )
                 return _build_refresh_token_result(
                     True,
                     None,
-                    str(payload.get('refresh_token') or '').strip(),
+                    rotated,
                     channel,
                     return_channel,
                 )
@@ -731,11 +760,13 @@ def test_refresh_token(client_id: str, refresh_token: str, proxy_url: str = None
             continue
 
         try:
-            response = request_imap_token_response(
-                client_id,
-                refresh_token,
-                proxy_url=proxy_url,
-                fallback_proxy_urls=fallback_proxy_urls,
+            response = _retry_transient_http_token_request(
+                lambda: request_imap_token_response(
+                    client_id,
+                    refresh_token,
+                    proxy_url=proxy_url,
+                    fallback_proxy_urls=fallback_proxy_urls,
+                )
             )
         except Exception as exc:
             errors.append(f"IMAP 刷新请求异常: {str(exc)}")
@@ -746,10 +777,22 @@ def test_refresh_token(client_id: str, refresh_token: str, proxy_url: str = None
                 payload = response.json()
             except Exception:
                 payload = {}
+            rotated = str(payload.get('refresh_token') or '').strip()
+            access_token = str(payload.get('access_token') or '').strip()
+            if access_token:
+                cache_mail_access_token(
+                    'imap',
+                    client_id,
+                    rotated or refresh_token,
+                    access_token,
+                    expires_in=payload.get('expires_in'),
+                    proxy_url=proxy_url,
+                    fallback_proxy_urls=fallback_proxy_urls,
+                )
             return _build_refresh_token_result(
                 True,
                 None,
-                str(payload.get('refresh_token') or '').strip(),
+                rotated,
                 channel,
                 return_channel,
             )
@@ -1011,7 +1054,8 @@ def load_active_outlook_accounts_for_refresh(db_conn) -> List[sqlite3.Row]:
     cursor = db_conn.execute(
         '''
         SELECT id, email, client_id, refresh_token, group_id, status, account_type, provider,
-               authorizationtype, proxy_url, fallback_proxy_url_1, fallback_proxy_url_2
+               authorizationtype, proxy_url, fallback_proxy_url_1, fallback_proxy_url_2,
+               last_refresh_at, last_refresh_status
         FROM accounts
         WHERE status = 'active'
           AND COALESCE(account_type, 'outlook') = 'outlook'
@@ -1029,7 +1073,8 @@ def load_selected_outlook_accounts_for_refresh(db_conn, account_ids: List[int]) 
     rows = db_conn.execute(
         f'''
         SELECT id, email, client_id, refresh_token, group_id, status, account_type, provider,
-               authorizationtype, proxy_url, fallback_proxy_url_1, fallback_proxy_url_2
+               authorizationtype, proxy_url, fallback_proxy_url_1, fallback_proxy_url_2,
+               last_refresh_at, last_refresh_status
         FROM accounts
         WHERE id IN ({placeholders})
         ''',
@@ -1067,23 +1112,79 @@ def get_refresh_delay_seconds(db_conn) -> int:
         return 5
 
 
-def get_refresh_concurrency() -> int:
-    """读取 Token 刷新并发数，默认 8 路，最多 16 路。"""
-    raw_value = os.getenv('REFRESH_CONCURRENCY', str(TOKEN_REFRESH_CONCURRENCY_DEFAULT))
+def get_refresh_concurrency(db_conn=None) -> int:
+    """读取 Token 刷新并发数（环境变量优先，其次系统设置，默认 8 路，最多 16 路）。"""
+    env_value = os.getenv('REFRESH_CONCURRENCY')
+    if env_value is not None and str(env_value).strip() != '':
+        try:
+            return max(1, min(TOKEN_REFRESH_CONCURRENCY_MAX, int(str(env_value).strip())))
+        except (TypeError, ValueError):
+            return TOKEN_REFRESH_CONCURRENCY_DEFAULT
+
+    if db_conn is not None:
+        try:
+            row = db_conn.execute(
+                "SELECT value FROM settings WHERE key = 'refresh_concurrency'"
+            ).fetchone()
+            if row and row['value'] not in (None, ''):
+                return max(1, min(TOKEN_REFRESH_CONCURRENCY_MAX, int(str(row['value']).strip())))
+        except Exception:
+            pass
+    return TOKEN_REFRESH_CONCURRENCY_DEFAULT
+
+
+def get_refresh_skip_recent_days(db_conn=None) -> int:
+    """读取“跳过近期已成功刷新账号”天数（0 表示不跳过，最大 90 天）。"""
+    if db_conn is None:
+        return 0
     try:
-        return max(1, min(TOKEN_REFRESH_CONCURRENCY_MAX, int(raw_value)))
-    except (TypeError, ValueError):
-        return TOKEN_REFRESH_CONCURRENCY_DEFAULT
+        row = db_conn.execute(
+            "SELECT value FROM settings WHERE key = 'refresh_skip_recent_days'"
+        ).fetchone()
+        if row and row['value'] not in (None, ''):
+            return max(0, min(90, int(str(row['value']).strip())))
+    except Exception:
+        pass
+    return 0
 
 
-def get_effective_refresh_concurrency(total_count: int, configured: Optional[int] = None) -> int:
+def filter_accounts_skip_recent_refresh(accounts: List[Any], skip_days: int) -> tuple[List[Any], List[Any]]:
+    """按最近成功刷新天数过滤账号，避免重复刷近期刚续期/验活成功的账号。"""
+    normalized_days = max(0, int(skip_days or 0))
+    if normalized_days <= 0 or not accounts:
+        return list(accounts), []
+
+    from datetime import datetime, timedelta, timezone
+    cutoff_utc = datetime.now(timezone.utc) - timedelta(days=normalized_days)
+    to_refresh: List[Any] = []
+    skipped: List[Any] = []
+
+    for account in accounts:
+        status = str(get_account_field(account, 'last_refresh_status', '') or '').strip().lower()
+        refreshed_at_raw = str(get_account_field(account, 'last_refresh_at', '') or '').strip()
+        if status == 'success' and refreshed_at_raw:
+            parsed_dt = None
+            for fmt in ('%Y-%m-%d %H:%M:%S', '%Y-%m-%dT%H:%M:%S', '%Y-%m-%dT%H:%M:%SZ'):
+                try:
+                    parsed_dt = datetime.strptime(refreshed_at_raw[:19], fmt).replace(tzinfo=timezone.utc)
+                    break
+                except ValueError:
+                    continue
+            if parsed_dt is not None and parsed_dt >= cutoff_utc:
+                skipped.append(account)
+                continue
+        to_refresh.append(account)
+    return to_refresh, skipped
+
+
+def get_effective_refresh_concurrency(total_count: int, configured: Optional[int] = None, db_conn=None) -> int:
     normalized_total = max(0, int(total_count or 0))
     if normalized_total <= 0:
         return 0
     # 保留小任务的串行行为，避免为一两个账号额外创建线程和数据库连接。
     if normalized_total <= 2:
         return 1
-    requested = configured if configured is not None else get_refresh_concurrency()
+    requested = configured if configured is not None else get_refresh_concurrency(db_conn=db_conn)
     return max(1, min(TOKEN_REFRESH_CONCURRENCY_MAX, int(requested or 1), normalized_total))
 
 
@@ -1188,6 +1289,44 @@ def iter_refresh_account_batches(accounts: List[Any], concurrency: int):
         yield offset, accounts[offset:offset + batch_size]
 
 
+def iter_refresh_sliding_window(accounts: List[Any], refresh_type: str, concurrency: int):
+    """无批次间隔时采用滑动窗口并发：任一账号完成立即补位，消除批次木桶短板。"""
+    if not accounts:
+        return
+    max_workers = min(max(1, int(concurrency or 1)), len(accounts))
+    account_iter = iter(enumerate(accounts, start=1))
+    pending = {}
+    with ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix='token-refresh-window') as executor:
+        while len(pending) < max_workers and not is_token_refresh_stop_requested():
+            next_item = next(account_iter, None)
+            if next_item is None:
+                break
+            idx, acc = next_item
+            yield ('progress', idx, acc, None)
+            future = executor.submit(refresh_account_token_in_worker, acc, refresh_type)
+            pending[future] = (idx, acc)
+
+        while pending:
+            done_futures, _ = wait(pending.keys(), return_when='FIRST_COMPLETED')
+            for done_future in done_futures:
+                idx, acc = pending.pop(done_future)
+                try:
+                    result = done_future.result()
+                except Exception as exc:
+                    result = {
+                        'success': False,
+                        'error_message': sanitize_error_details(str(exc)) or '未知错误',
+                    }
+                yield ('result', idx, acc, result)
+                if not is_token_refresh_stop_requested():
+                    next_item = next(account_iter, None)
+                    if next_item is not None:
+                        next_idx, next_acc = next_item
+                        yield ('progress', next_idx, next_acc, None)
+                        next_future = executor.submit(refresh_account_token_in_worker, next_acc, refresh_type)
+                        pending[next_future] = (next_idx, next_acc)
+
+
 def run_full_refresh(snapshot_trigger_type: str, log_refresh_type: str,
                      progress_callback=None, db_conn=None) -> Dict[str, Any]:
     lock_acquired = False
@@ -1211,10 +1350,13 @@ def run_full_refresh(snapshot_trigger_type: str, log_refresh_type: str,
         cleanup_refresh_logs(conn)
         conn.commit()
 
-        accounts = load_active_outlook_accounts_for_refresh(conn)
+        all_accounts = load_active_outlook_accounts_for_refresh(conn)
+        skip_recent_days = get_refresh_skip_recent_days(conn)
+        accounts, skipped_accounts = filter_accounts_skip_recent_refresh(all_accounts, skip_recent_days)
+        skipped_count = len(skipped_accounts)
         delay_seconds = get_refresh_delay_seconds(conn)
         total = len(accounts)
-        refresh_concurrency = get_effective_refresh_concurrency(total)
+        refresh_concurrency = get_effective_refresh_concurrency(total, db_conn=conn)
 
         mark_token_refresh_snapshot_running(snapshot_trigger_type, total, conn)
         conn.commit()
@@ -1223,12 +1365,62 @@ def run_full_refresh(snapshot_trigger_type: str, log_refresh_type: str,
             progress_callback({
                 'type': 'start',
                 'total': total,
+                'skipped_count': skipped_count,
                 'delay_seconds': delay_seconds,
                 'concurrency': refresh_concurrency,
                 'refresh_type': snapshot_trigger_type,
             })
 
-        for batch_offset, batch_accounts in iter_refresh_account_batches(accounts, refresh_concurrency):
+        use_sliding_window = delay_seconds <= 0 and refresh_concurrency > 1
+        if use_sliding_window:
+            for event_kind, index, account, result in iter_refresh_sliding_window(accounts, log_refresh_type, refresh_concurrency):
+                if event_kind == 'progress':
+                    if progress_callback:
+                        progress_callback({
+                            'type': 'progress',
+                            'current': index,
+                            'total': total,
+                            'account_id': account['id'],
+                            'email': account['email'],
+                            'success_count': success_count,
+                            'failed_count': failed_count,
+                            'skipped_count': skipped_count,
+                            'concurrency': refresh_concurrency,
+                        })
+                    continue
+                if result.get('success'):
+                    success_count += 1
+                else:
+                    failed_count += 1
+                    failed_list.append({
+                        'id': account['id'],
+                        'email': account['email'],
+                        'error': result.get('error_message') or '未知错误',
+                    })
+                if progress_callback:
+                    progress_callback({
+                        'type': 'account_result',
+                        'current': index,
+                        'total': total,
+                        'processed_count': success_count + failed_count,
+                        'account_id': account['id'],
+                        'email': account['email'],
+                        'status': 'success' if result.get('success') else 'failed',
+                        'error_message': result.get('error_message') or '',
+                        'success_count': success_count,
+                        'failed_count': failed_count,
+                        'skipped_count': skipped_count,
+                        'concurrency': refresh_concurrency,
+                    })
+            if is_token_refresh_stop_requested():
+                stopped_payload = finalize_stopped_full_refresh(
+                    conn, snapshot_trigger_type, total, success_count, failed_count, failed_list, delay_seconds
+                )
+                if progress_callback:
+                    progress_callback(stopped_payload)
+                return stopped_payload
+
+        for batch_offset, batch_accounts in (() if use_sliding_window else iter_refresh_account_batches(accounts, refresh_concurrency)):
             if is_token_refresh_stop_requested():
                 stopped_payload = finalize_stopped_full_refresh(
                     conn,
@@ -1406,16 +1598,42 @@ def stream_full_refresh_events(snapshot_trigger_type: str, log_refresh_type: str
         cleanup_refresh_logs(conn)
         conn.commit()
 
-        accounts = load_active_outlook_accounts_for_refresh(conn)
+        all_accounts = load_active_outlook_accounts_for_refresh(conn)
+        skip_recent_days = get_refresh_skip_recent_days(conn)
+        accounts, skipped_accounts = filter_accounts_skip_recent_refresh(all_accounts, skip_recent_days)
+        skipped_count = len(skipped_accounts)
         delay_seconds = get_refresh_delay_seconds(conn)
         total = len(accounts)
-        refresh_concurrency = get_effective_refresh_concurrency(total)
+        refresh_concurrency = get_effective_refresh_concurrency(total, db_conn=conn)
 
         mark_token_refresh_snapshot_running(snapshot_trigger_type, total, conn)
         conn.commit()
-        yield f"data: {json.dumps({'type': 'start', 'total': total, 'delay_seconds': delay_seconds, 'concurrency': refresh_concurrency, 'refresh_type': snapshot_trigger_type})}\n\n"
+        yield f"data: {json.dumps({'type': 'start', 'total': total, 'skipped_count': skipped_count, 'delay_seconds': delay_seconds, 'concurrency': refresh_concurrency, 'refresh_type': snapshot_trigger_type})}\n\n"
 
-        for batch_offset, batch_accounts in iter_refresh_account_batches(accounts, refresh_concurrency):
+        use_sliding_window = delay_seconds <= 0 and refresh_concurrency > 1
+        if use_sliding_window:
+            for event_kind, index, account, result in iter_refresh_sliding_window(accounts, log_refresh_type, refresh_concurrency):
+                if event_kind == 'progress':
+                    yield f"data: {json.dumps({'type': 'progress', 'current': index, 'total': total, 'account_id': account['id'], 'email': account['email'], 'success_count': success_count, 'failed_count': failed_count, 'skipped_count': skipped_count, 'concurrency': refresh_concurrency})}\n\n"
+                    continue
+                if result.get('success'):
+                    success_count += 1
+                else:
+                    failed_count += 1
+                    failed_list.append({
+                        'id': account['id'],
+                        'email': account['email'],
+                        'error': result.get('error_message') or '未知错误',
+                    })
+                yield f"data: {json.dumps({'type': 'account_result', 'current': index, 'total': total, 'processed_count': success_count + failed_count, 'account_id': account['id'], 'email': account['email'], 'status': 'success' if result.get('success') else 'failed', 'error_message': result.get('error_message') or '', 'success_count': success_count, 'failed_count': failed_count, 'skipped_count': skipped_count, 'concurrency': refresh_concurrency})}\n\n"
+            if is_token_refresh_stop_requested():
+                stopped_payload = finalize_stopped_full_refresh(
+                    conn, snapshot_trigger_type, total, success_count, failed_count, failed_list, delay_seconds
+                )
+                yield f"data: {json.dumps(stopped_payload)}\n\n"
+                return
+
+        for batch_offset, batch_accounts in (() if use_sliding_window else iter_refresh_account_batches(accounts, refresh_concurrency)):
             if is_token_refresh_stop_requested():
                 stopped_payload = finalize_stopped_full_refresh(
                     conn,
@@ -1738,14 +1956,37 @@ def stream_selected_refresh_events(account_ids: List[int]):
         cleanup_refresh_logs(conn)
         conn.commit()
 
-        accounts = load_selected_outlook_accounts_for_refresh(conn, account_ids)
+        all_accounts = load_selected_outlook_accounts_for_refresh(conn, account_ids)
+        skip_recent_days = get_refresh_skip_recent_days(conn)
+        accounts, skipped_accounts = filter_accounts_skip_recent_refresh(all_accounts, skip_recent_days)
+        skipped_count = len(skipped_accounts)
         delay_seconds = get_refresh_delay_seconds(conn)
         total = len(accounts)
-        refresh_concurrency = get_effective_refresh_concurrency(total)
+        refresh_concurrency = get_effective_refresh_concurrency(total, db_conn=conn)
 
-        yield f"data: {json.dumps({'type': 'start', 'total': total, 'delay_seconds': delay_seconds, 'concurrency': refresh_concurrency, 'refresh_type': 'manual_selected'})}\n\n"
+        yield f"data: {json.dumps({'type': 'start', 'total': total, 'skipped_count': skipped_count, 'delay_seconds': delay_seconds, 'concurrency': refresh_concurrency, 'refresh_type': 'manual_selected'})}\n\n"
 
-        for batch_offset, batch_accounts in iter_refresh_account_batches(accounts, refresh_concurrency):
+        use_sliding_window = delay_seconds <= 0 and refresh_concurrency > 1
+        if use_sliding_window:
+            for event_kind, index, account, result in iter_refresh_sliding_window(accounts, 'manual_selected', refresh_concurrency):
+                if event_kind == 'progress':
+                    yield f"data: {json.dumps({'type': 'progress', 'current': index, 'total': total, 'account_id': account['id'], 'email': account['email'], 'success_count': success_count, 'failed_count': failed_count, 'skipped_count': skipped_count, 'concurrency': refresh_concurrency})}\n\n"
+                    continue
+                if result.get('success'):
+                    success_count += 1
+                else:
+                    failed_count += 1
+                    failed_list.append({
+                        'id': account['id'],
+                        'email': account['email'],
+                        'error': result.get('error_message') or '未知错误',
+                    })
+                yield f"data: {json.dumps({'type': 'account_result', 'current': index, 'total': total, 'processed_count': success_count + failed_count, 'account_id': account['id'], 'email': account['email'], 'status': 'success' if result.get('success') else 'failed', 'error_message': result.get('error_message') or '', 'success_count': success_count, 'failed_count': failed_count, 'skipped_count': skipped_count, 'concurrency': refresh_concurrency})}\n\n"
+            if is_token_refresh_stop_requested():
+                yield f"data: {json.dumps(build_stopped_refresh_payload(total, success_count, failed_count, failed_list, delay_seconds=delay_seconds, refresh_type='manual_selected'))}\n\n"
+                return
+
+        for batch_offset, batch_accounts in (() if use_sliding_window else iter_refresh_account_batches(accounts, refresh_concurrency)):
             if is_token_refresh_stop_requested():
                 yield f"data: {json.dumps(build_stopped_refresh_payload(total, success_count, failed_count, failed_list, delay_seconds=delay_seconds, refresh_type='manual_selected'))}\n\n"
                 return
@@ -1791,7 +2032,7 @@ def stream_selected_refresh_events(account_ids: List[int]):
                     yield f"data: {json.dumps(build_stopped_refresh_payload(total, success_count, failed_count, failed_list, delay_seconds=delay_seconds, refresh_type='manual_selected'))}\n\n"
                     return
 
-        yield f"data: {json.dumps({'type': 'complete', 'total': total, 'success_count': success_count, 'failed_count': failed_count, 'failed_list': failed_list, 'delay_seconds': delay_seconds, 'concurrency': refresh_concurrency, 'refresh_type': 'manual_selected'})}\n\n"
+        yield f"data: {json.dumps({'type': 'complete', 'total': total, 'success_count': success_count, 'failed_count': failed_count, 'skipped_count': skipped_count, 'failed_list': failed_list, 'delay_seconds': delay_seconds, 'concurrency': refresh_concurrency, 'refresh_type': 'manual_selected'})}\n\n"
     except TokenRefreshInProgressError as exc:
         yield f"data: {json.dumps({'type': 'conflict', 'message': str(exc), 'refresh_type': 'manual_selected'})}\n\n"
     except Exception as exc:

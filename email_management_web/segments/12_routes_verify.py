@@ -16,7 +16,7 @@ import sqlite3
 import threading
 import time
 import uuid
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, as_completed, wait
 from typing import TYPE_CHECKING, Any, Dict, List
 
 if TYPE_CHECKING:
@@ -66,14 +66,27 @@ def ensure_verify_columns() -> None:
             conn.close()
 
 
-def get_verify_max_workers() -> int:
-    """Return a bounded worker count even when the environment is malformed."""
-    raw_value = os.getenv('VERIFY_CONCURRENCY', str(VERIFY_CONCURRENCY_DEFAULT))
-    try:
-        configured = int(str(raw_value).strip())
-    except (TypeError, ValueError):
-        configured = VERIFY_CONCURRENCY_DEFAULT
-    return max(1, min(VERIFY_CONCURRENCY_MAX, configured))
+def get_verify_max_workers(db_conn=None) -> int:
+    """Return a bounded worker count (env override -> DB setting -> default 8)."""
+    env_value = os.getenv('VERIFY_CONCURRENCY')
+    if env_value is not None:
+        try:
+            configured = int(str(env_value).strip())
+        except (TypeError, ValueError):
+            configured = VERIFY_CONCURRENCY_DEFAULT
+        return max(1, min(VERIFY_CONCURRENCY_MAX, configured))
+
+    if db_conn is not None:
+        try:
+            row = db_conn.execute(
+                "SELECT value FROM settings WHERE key = 'verify_concurrency'"
+            ).fetchone()
+            if row and row[0] not in (None, ''):
+                configured = int(str(row[0]).strip())
+                return max(1, min(VERIFY_CONCURRENCY_MAX, configured))
+        except Exception:
+            pass
+    return VERIFY_CONCURRENCY_DEFAULT
 
 
 def prune_verify_tasks() -> None:
@@ -136,6 +149,7 @@ def verify_one_account(account: Dict[str, Any], probe_imap: bool) -> Dict[str, A
         'verify_status': 'invalid',
         'verify_imap_status': 'not_run',
         'error': '',
+        'error_category': '',
         'rotated_refresh_token': '',
         'authorizationtype': normalize_account_authorization_type(account.get('authorizationtype')),
     }
@@ -277,6 +291,7 @@ def verify_one_account(account: Dict[str, Any], probe_imap: bool) -> Dict[str, A
     if not success:
         result['verify_status'] = 'oauth_failed'
         result['error'] = sanitize_error_details(error_message or 'OAuth 验证失败')
+        result['error_category'] = 'network' if is_transient_mail_error(result['error']) else 'permanent'
         return finalize_verify_result(result, started)
 
     result['verify_status'] = 'oauth_ok'
@@ -284,40 +299,55 @@ def verify_one_account(account: Dict[str, Any], probe_imap: bool) -> Dict[str, A
     result['authorizationtype'] = successful_channel or get_account_authorization_channel_order(account)[0]
 
     if probe_imap:
-        # Graph 可收件时已经足以判定账号有效；Graph 失败时再回退到 OAuth-IMAP。
-        graph_result = get_emails_graph(
-            client_id,
-            rotated or refresh_token,
-            folder='inbox',
-            skip=0,
-            top=1,
-            proxy_url=proxy_url,
-            fallback_proxy_urls=fallback_proxy_urls,
-        )
-        if graph_result.get('success'):
-            result['verify_status'] = 'graph_ok'
-            result['authorizationtype'] = 'graph'
-        else:
-            imap_result = get_emails_imap(
-                email,
-                client_id,
-                rotated or refresh_token,
-                folder='inbox',
-                skip=0,
-                top=1,
-                proxy_url=proxy_url,
-                fallback_proxy_urls=fallback_proxy_urls,
-            )
-            if imap_result.get('success'):
-                result['verify_status'] = 'imap_ok'
-                result['verify_imap_status'] = 'ok'
-                result['authorizationtype'] = 'imap'
+        effective_token = rotated or refresh_token
+        # 尊重第一步已验证成功的通道顺序：IMAP 通道直接先测 IMAP，避免白跑一次注定失败的 Graph 请求；
+        # Graph 通道直接复用第一步缓存下来的 access_token，避免重复换 Token。
+        probe_order = ('imap', 'graph') if successful_channel == 'imap' else ('graph', 'imap')
+        probe_errors: Dict[str, str] = {}
+        probe_ok = False
+        for probe_channel in probe_order:
+            if probe_channel == 'graph':
+                graph_result = get_emails_graph(
+                    client_id,
+                    effective_token,
+                    folder='inbox',
+                    skip=0,
+                    top=1,
+                    proxy_url=proxy_url,
+                    fallback_proxy_urls=fallback_proxy_urls,
+                )
+                if graph_result.get('success'):
+                    result['verify_status'] = 'graph_ok'
+                    result['authorizationtype'] = 'graph'
+                    probe_ok = True
+                    break
+                probe_errors['graph'] = sanitize_error_details(str(graph_result.get('error') or 'Graph API 收件探测失败'))
             else:
-                result['verify_status'] = 'receive_failed'
-                result['verify_imap_status'] = 'failed'
-                graph_error = sanitize_error_details(str(graph_result.get('error') or 'Graph API 收件探测失败'))
-                imap_error = sanitize_error_details(str(imap_result.get('error') or 'IMAP 收件探测失败'))
-                result['error'] = f'Graph API: {graph_error}; IMAP: {imap_error}'
+                imap_result = get_emails_imap(
+                    email,
+                    client_id,
+                    effective_token,
+                    folder='inbox',
+                    skip=0,
+                    top=1,
+                    proxy_url=proxy_url,
+                    fallback_proxy_urls=fallback_proxy_urls,
+                )
+                if imap_result.get('success'):
+                    result['verify_status'] = 'imap_ok'
+                    result['verify_imap_status'] = 'ok'
+                    result['authorizationtype'] = 'imap'
+                    probe_ok = True
+                    break
+                probe_errors['imap'] = sanitize_error_details(str(imap_result.get('error') or 'IMAP 收件探测失败'))
+
+        if not probe_ok:
+            result['verify_status'] = 'receive_failed'
+            result['verify_imap_status'] = 'failed'
+            graph_error = probe_errors.get('graph', 'Graph API 收件探测失败')
+            imap_error = probe_errors.get('imap', 'IMAP 收件探测失败')
+            result['error'] = f'Graph API: {graph_error}; IMAP: {imap_error}'
+            result['error_category'] = 'network' if is_transient_mail_error(result['error']) else 'permanent'
 
     return finalize_verify_result(result, started)
 
@@ -348,73 +378,138 @@ def persist_verify_result(conn: sqlite3.Connection, result: Dict[str, Any]) -> N
             'UPDATE accounts SET authorizationtype = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
             (authorizationtype, int(result['id'])),
         )
-    conn.execute(
-        '''
-        UPDATE accounts
-        SET last_verify_at = CURRENT_TIMESTAMP,
-            verify_status = ?,
-            verify_imap_status = ?,
-            verify_error = ?,
-            verify_latency_ms = ?,
-            updated_at = CURRENT_TIMESTAMP
-        WHERE id = ?
-        ''',
-        (
-            result.get('verify_status') or 'invalid',
-            result.get('verify_imap_status') or 'not_run',
-            result.get('error') or None,
-            int(result.get('latency_ms') or 0),
-            int(result['id']),
-        ),
-    )
+    verify_status = result.get('verify_status') or 'invalid'
+    if verify_status in {'oauth_ok', 'graph_ok', 'imap_ok', 'both_ok'}:
+        # 验活已成功向微软续期 Token，同步更新刷新状态，避免刷新管理误判为“从未刷新”
+        conn.execute(
+            '''
+            UPDATE accounts
+            SET last_verify_at = CURRENT_TIMESTAMP,
+                verify_status = ?,
+                verify_imap_status = ?,
+                verify_error = ?,
+                verify_latency_ms = ?,
+                last_refresh_at = CURRENT_TIMESTAMP,
+                last_refresh_status = 'success',
+                last_refresh_error = NULL,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+            ''',
+            (
+                verify_status,
+                result.get('verify_imap_status') or 'not_run',
+                result.get('error') or None,
+                int(result.get('latency_ms') or 0),
+                int(result['id']),
+            ),
+        )
+    else:
+        conn.execute(
+            '''
+            UPDATE accounts
+            SET last_verify_at = CURRENT_TIMESTAMP,
+                verify_status = ?,
+                verify_imap_status = ?,
+                verify_error = ?,
+                verify_latency_ms = ?,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+            ''',
+            (
+                verify_status,
+                result.get('verify_imap_status') or 'not_run',
+                result.get('error') or None,
+                int(result.get('latency_ms') or 0),
+                int(result['id']),
+            ),
+        )
 
 
 def run_verify_task(task_id: str, account_ids: List[int], probe_imap: bool) -> None:
     conn = None
     results: List[Dict[str, Any]] = []
+    stop_event = None
     try:
         ensure_verify_columns()
         accounts = load_verify_accounts(account_ids)
         conn = sqlite3.connect(DATABASE, timeout=30)
         conn.execute('PRAGMA busy_timeout = 30000')
-        max_workers = get_verify_max_workers()
+        max_workers = get_verify_max_workers(db_conn=conn)
 
         with verify_tasks_lock:
             task = verify_tasks.get(task_id)
             if not task:
                 return
-            task.update({'status': 'running', 'total': len(accounts), 'updated_at': time.time()})
+            stop_event = task.get('stop_event')
+            task.update({
+                'status': 'running',
+                'total': len(accounts),
+                'concurrency': max_workers,
+                'updated_at': time.time(),
+            })
+
+        pending_commits = 0
+        last_commit_at = time.monotonic()
+        network_error_count = 0
+        account_iter = iter(accounts)
+        pending = {}
 
         with ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix='account-verify') as executor:
-            futures = [executor.submit(verify_one_account, account, probe_imap) for account in accounts]
-            for future in as_completed(futures):
-                try:
-                    result = future.result()
-                except Exception as exc:
-                    result = {
-                        'id': 0,
-                        'email': '',
-                        'verify_status': 'worker_error',
-                        'verify_imap_status': 'not_run',
-                        'error': sanitize_error_details(str(exc)),
-                        'latency_ms': 0,
-                    }
-                if result.get('id'):
-                    persist_verify_result(conn, result)
-                    conn.commit()
-                public_result = {key: value for key, value in result.items() if key != 'rotated_refresh_token'}
-                results.append(public_result)
-                with verify_tasks_lock:
-                    task = verify_tasks.get(task_id)
-                    if task:
-                        task['completed'] = len(results)
-                        task['results'].append(public_result)
-                        task['updated_at'] = time.time()
+            while len(pending) < max_workers and not (stop_event and stop_event.is_set()):
+                acc = next(account_iter, None)
+                if acc is None:
+                    break
+                pending[executor.submit(verify_one_account, acc, probe_imap)] = acc
 
+            while pending:
+                done_futures, _ = wait(pending.keys(), return_when='FIRST_COMPLETED')
+                for future in done_futures:
+                    pending.pop(future, None)
+                    try:
+                        result = future.result()
+                    except Exception as exc:
+                        result = {
+                            'id': 0,
+                            'email': '',
+                            'verify_status': 'worker_error',
+                            'verify_imap_status': 'not_run',
+                            'error': sanitize_error_details(str(exc)),
+                            'error_category': 'network',
+                            'latency_ms': 0,
+                        }
+                    if result.get('id'):
+                        persist_verify_result(conn, result)
+                        pending_commits += 1
+                        now_mono = time.monotonic()
+                        if pending_commits >= 8 or (now_mono - last_commit_at) >= 0.8:
+                            conn.commit()
+                            pending_commits = 0
+                            last_commit_at = now_mono
+                    if result.get('error_category') == 'network':
+                        network_error_count += 1
+                    public_result = {key: value for key, value in result.items() if key != 'rotated_refresh_token'}
+                    results.append(public_result)
+                    with verify_tasks_lock:
+                        task = verify_tasks.get(task_id)
+                        if task:
+                            task['completed'] = len(results)
+                            task['network_error_count'] = network_error_count
+                            task['results'].append(public_result)
+                            task['updated_at'] = time.time()
+
+                    if not (stop_event and stop_event.is_set()):
+                        acc = next(account_iter, None)
+                        if acc is not None:
+                            pending[executor.submit(verify_one_account, acc, probe_imap)] = acc
+
+        if pending_commits > 0:
+            conn.commit()
+
+        final_status = 'stopped' if (stop_event and stop_event.is_set() and len(results) < len(accounts)) else 'completed'
         with verify_tasks_lock:
             task = verify_tasks.get(task_id)
             if task:
-                task.update({'status': 'completed', 'updated_at': time.time()})
+                task.update({'status': final_status, 'updated_at': time.time()})
     except Exception as exc:
         with verify_tasks_lock:
             task = verify_tasks.get(task_id)
@@ -470,8 +565,11 @@ def api_verify_selected_accounts():
             'status': 'queued',
             'total': len(account_ids),
             'completed': 0,
+            'network_error_count': 0,
             'results': [],
             'probe_imap': probe_imap,
+            'stop_event': threading.Event(),
+            'stop_requested': False,
             'created_at': time.time(),
             'updated_at': time.time(),
         }
@@ -487,8 +585,25 @@ def api_verify_selected_accounts():
         'success': True,
         'task_id': task_id,
         'status_url': f'/api/accounts/verify-selected/{task_id}',
+        'stop_url': f'/api/accounts/verify-selected/{task_id}/stop',
         'total': len(account_ids),
     })
+
+
+@app.route('/api/accounts/verify-selected/<task_id>/stop', methods=['POST'])
+@login_required
+def api_stop_verify_selected(task_id: str):
+    with verify_tasks_lock:
+        prune_verify_tasks()
+        task = verify_tasks.get(task_id)
+        if not task:
+            return jsonify({'success': False, 'error': '验活任务不存在或已过期'}), 404
+        stop_event = task.get('stop_event')
+        if stop_event is not None:
+            stop_event.set()
+        task['stop_requested'] = True
+        task['updated_at'] = time.time()
+    return jsonify({'success': True, 'message': '已请求停止验活，等待当前进行中的账号完成'})
 
 
 @app.route('/api/accounts/verify-selected/<task_id>', methods=['GET'])
@@ -499,7 +614,7 @@ def api_verify_selected_status(task_id: str):
         task = verify_tasks.get(task_id)
         if not task:
             return jsonify({'success': False, 'error': '验活任务不存在或已过期'}), 404
-        payload = dict(task)
+        payload = {k: v for k, v in task.items() if k != 'stop_event'}
         payload['results'] = list(task.get('results') or [])
     payload['success'] = True
     return jsonify(payload)

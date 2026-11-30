@@ -340,6 +340,87 @@ def clear_mail_runtime_caches() -> None:
         _GRAPH_PREFERRED_SCOPE_CACHE.clear()
 
 
+def cache_mail_access_token(
+    channel: str,
+    client_id: str,
+    refresh_token: str,
+    access_token: str,
+    expires_in: Any = None,
+    proxy_url: Optional[str] = None,
+    fallback_proxy_urls: Optional[List[str]] = None,
+) -> None:
+    """将已获取的 access_token 写入内存缓存，供验活收件探测与后续读信直接复用。"""
+    if not client_id or not refresh_token or not access_token:
+        return
+    cache_key = _build_token_cache_key(channel, client_id, refresh_token, proxy_url, fallback_proxy_urls)
+    ttl = _compute_access_token_cache_ttl(expires_in)
+    with _MAIL_ACCESS_TOKEN_CACHE_LOCK:
+        if len(_MAIL_ACCESS_TOKEN_CACHE) >= MAIL_ACCESS_TOKEN_CACHE_MAX_SIZE:
+            now_mono = time.monotonic()
+            expired_keys = [
+                k for k, v in _MAIL_ACCESS_TOKEN_CACHE.items()
+                if v.get('expires_at', 0.0) <= now_mono
+            ]
+            for k in expired_keys:
+                _MAIL_ACCESS_TOKEN_CACHE.pop(k, None)
+            while len(_MAIL_ACCESS_TOKEN_CACHE) >= MAIL_ACCESS_TOKEN_CACHE_MAX_SIZE:
+                _MAIL_ACCESS_TOKEN_CACHE.pop(next(iter(_MAIL_ACCESS_TOKEN_CACHE)))
+        _MAIL_ACCESS_TOKEN_CACHE[cache_key] = {
+            'access_token': str(access_token),
+            'expires_at': time.monotonic() + ttl,
+        }
+
+
+def is_permanent_mail_auth_error(error_value: Any) -> bool:
+    text = str(error_value or '').lower()
+    if not text:
+        return False
+    return any(marker in text for marker in (
+        'invalid_grant',
+        'aadsts70000',
+        'aadsts70008',
+        'aadsts50076',
+        'aadsts50126',
+        'aadsts50057',
+        'service abuse mode',
+        'account is locked',
+        'suspended',
+        'unauthorized_client',
+        'authentication failed',
+        'login failed',
+    ))
+
+
+def is_transient_mail_error(error_value: Any) -> bool:
+    text = str(error_value or '').lower()
+    if not text or is_permanent_mail_auth_error(text):
+        return False
+    return any(marker in text for marker in (
+        'timed out',
+        'timeout',
+        '超时',
+        'connection reset',
+        'connection refused',
+        'connection aborted',
+        'remote disconnected',
+        'proxyerror',
+        'mail_proxy_failed',
+        'mail_network_timeout',
+        'mail_connection_failed',
+        'tunnel connection failed',
+        'socks',
+        '代理',
+        '429',
+        'too many requests',
+        'temporarily unavailable',
+        '502',
+        '503',
+        '504',
+        'eof occurred',
+        'name or service not known',
+    ))
+
+
 def invalidate_cached_mail_access_token(
     channel: str,
     client_id: str,

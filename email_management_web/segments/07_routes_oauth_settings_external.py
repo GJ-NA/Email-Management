@@ -330,6 +330,9 @@ def api_get_settings():
         'normal_mail_local_retention_enabled',
         'false',
     )
+    settings['refresh_concurrency'] = get_setting('refresh_concurrency', str(TOKEN_REFRESH_CONCURRENCY_DEFAULT))
+    settings['verify_concurrency'] = get_setting('verify_concurrency', str(VERIFY_CONCURRENCY_DEFAULT))
+    settings['refresh_skip_recent_days'] = get_setting('refresh_skip_recent_days', '0')
     return jsonify({'success': True, 'settings': settings})
 
 
@@ -387,6 +390,45 @@ def api_update_settings():
                 errors.append('更新刷新间隔失败')
         except ValueError:
             errors.append('刷新间隔必须是数字')
+
+    # 更新刷新并发数
+    if 'refresh_concurrency' in data:
+        try:
+            concurrency = int(data['refresh_concurrency'])
+            if concurrency < 1 or concurrency > TOKEN_REFRESH_CONCURRENCY_MAX:
+                errors.append(f'刷新并发数必须在 1-{TOKEN_REFRESH_CONCURRENCY_MAX} 之间')
+            elif set_setting('refresh_concurrency', str(concurrency)):
+                updated.append('刷新并发数')
+            else:
+                errors.append('更新刷新并发数失败')
+        except ValueError:
+            errors.append('刷新并发数必须是数字')
+
+    # 更新验活并发数
+    if 'verify_concurrency' in data:
+        try:
+            verify_concurrency = int(data['verify_concurrency'])
+            if verify_concurrency < 1 or verify_concurrency > VERIFY_CONCURRENCY_MAX:
+                errors.append(f'验活并发数必须在 1-{VERIFY_CONCURRENCY_MAX} 之间')
+            elif set_setting('verify_concurrency', str(verify_concurrency)):
+                updated.append('验活并发数')
+            else:
+                errors.append('更新验活并发数失败')
+        except ValueError:
+            errors.append('验活并发数必须是数字')
+
+    # 更新跳过近期已刷新天数
+    if 'refresh_skip_recent_days' in data:
+        try:
+            skip_days = int(data['refresh_skip_recent_days'])
+            if skip_days < 0 or skip_days > 90:
+                errors.append('跳过近期已刷新天数必须在 0-90 天之间')
+            elif set_setting('refresh_skip_recent_days', str(skip_days)):
+                updated.append('跳过近期已刷新天数')
+            else:
+                errors.append('更新跳过近期已刷新天数失败')
+        except ValueError:
+            errors.append('跳过近期已刷新天数必须是数字')
 
     # 更新 Cron 表达式
     if 'refresh_cron' in data:
