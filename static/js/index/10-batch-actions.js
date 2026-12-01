@@ -678,11 +678,73 @@
             bar.style.setProperty('--batch-action-top', `${Math.round(top)}px`);
         }
 
+        function handleMasterSelectCheckboxChange(checkbox) {
+            if (!checkbox) return;
+            const allCheckboxes = getAccountSelectionCheckboxes();
+            if (!allCheckboxes.length) {
+                checkbox.checked = false;
+                checkbox.indeterminate = false;
+                return;
+            }
+            const shouldSelectAll = !!checkbox.checked;
+            allCheckboxes.forEach(item => {
+                item.checked = shouldSelectAll;
+            });
+            if (!shouldSelectAll) {
+                closeAccountBatchMenu();
+            }
+            updateBatchActionBar();
+        }
+
+        async function batchPinSelectedAccounts(pinned) {
+            const context = getCurrentAccountBatchSelectionContext();
+            const accountIds = getAccountBatchSelectedIds(context);
+            if (!accountIds.length) {
+                showToast('请先选择邮箱账号', 'warning');
+                return;
+            }
+            closeAccountBatchMenu();
+            try {
+                const response = await fetch('/api/accounts/batch-pin', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ account_ids: accountIds, pinned: !!pinned })
+                });
+                const data = await response.json();
+                if (!response.ok || !data.success) {
+                    handleApiError(data, pinned ? '批量置顶失败' : '批量取消置顶失败');
+                    return;
+                }
+                showToast(
+                    pinned
+                        ? `已置顶 ${data.updated_count || accountIds.length} 个邮箱`
+                        : `已取消置顶 ${data.updated_count || accountIds.length} 个邮箱`,
+                    'success'
+                );
+                if (typeof invalidateAccountCaches === 'function') {
+                    invalidateAccountCaches();
+                }
+                if (typeof refreshVisibleAccountList === 'function') {
+                    refreshVisibleAccountList(true);
+                }
+            } catch (error) {
+                showToast(pinned ? '批量置顶失败，请重试' : '批量取消置顶失败，请重试', 'error');
+            }
+        }
+
         // 更新批量操作栏状态
         function updateBatchActionBar() {
             const checked = Array.from(document.querySelectorAll('.account-select-checkbox:checked'));
             const allCheckboxes = document.querySelectorAll('#accountList .account-select-checkbox');
             const bar = document.getElementById('batchActionBar');
+            const toolbar = document.getElementById('accountToolbar');
+            const defaultRow = document.getElementById('accountToolbarDefaultRow');
+            const selectionRow = document.getElementById('accountToolbarSelectionRow');
+            const masterCheckbox = document.getElementById('accountMasterSelectCheckbox');
+            const selectionMasterCheckbox = document.getElementById('accountSelectionMasterCheckbox');
+            const selectionPill = document.getElementById('accountSelectionPill');
+            const ctxVerifyBtn = document.getElementById('accountCtxVerifyBtn');
+            const ctxRefreshBtn = document.getElementById('accountCtxRefreshBtn');
             const batchMenu = document.getElementById('accountBatchMenu');
             const filterSelectionCount = document.getElementById('accountFilterSelectionCount');
             const filterEmptyState = document.getElementById('accountFilterEmptyState');
@@ -698,6 +760,8 @@
             const batchEnableForwardingBtn = document.getElementById('batchEnableForwardingBtn');
             const batchDisableForwardingBtn = document.getElementById('batchDisableForwardingBtn');
             const batchProxyBtn = document.getElementById('batchProxyBtn');
+            const batchPinBtn = document.getElementById('batchPinAccountsBtn');
+            const batchUnpinBtn = document.getElementById('batchUnpinAccountsBtn');
             const batchAddTagBtn = document.getElementById('batchAddTagBtn');
             const batchRemoveTagBtn = document.getElementById('batchRemoveTagBtn');
             const batchMoveGroupBtn = document.getElementById('batchMoveGroupBtn');
@@ -717,9 +781,42 @@
                 ? `（已加载 ${loadedAccountCount}/${totalAccountCount}）`
                 : '';
 
+            const hasSelection = checked.length > 0;
+            const allChecked = loadedAccountCount > 0 && checked.length === loadedAccountCount;
+            const partiallyChecked = hasSelection && !allChecked;
+
+            [masterCheckbox, selectionMasterCheckbox].forEach(cb => {
+                if (!cb) return;
+                cb.checked = allChecked;
+                cb.indeterminate = partiallyChecked;
+                cb.disabled = loadedAccountCount === 0;
+            });
+
+            if (toolbar) {
+                toolbar.classList.toggle('has-selection', hasSelection);
+            }
+            if (defaultRow) {
+                defaultRow.hidden = hasSelection;
+            }
+            if (selectionRow) {
+                selectionRow.hidden = !hasSelection;
+            }
+            if (selectionPill) {
+                selectionPill.textContent = String(checked.length);
+                selectionPill.title = `已选 ${checked.length} 个邮箱`;
+            }
+            if (ctxVerifyBtn) {
+                ctxVerifyBtn.style.display = isTempContext ? 'none' : 'inline-flex';
+                ctxVerifyBtn.disabled = !hasSelection || batchVerifyBtn?.dataset.loading === 'true';
+            }
+            if (ctxRefreshBtn) {
+                ctxRefreshBtn.style.display = isTempContext ? 'none' : 'inline-flex';
+                ctxRefreshBtn.disabled = refreshableChecked.length === 0 || batchRefreshBtn?.dataset.loading === 'true';
+            }
+
             if (filterSelectionCount) {
                 filterSelectionCount.textContent = String(checked.length);
-                filterSelectionCount.hidden = checked.length === 0;
+                filterSelectionCount.hidden = true;
             }
             if (filterEmptyState) {
                 filterEmptyState.hidden = checked.length > 0;
@@ -743,6 +840,8 @@
             if (batchDisableForwardingBtn) batchDisableForwardingBtn.style.display = isTempContext ? 'none' : 'inline-flex';
             if (batchProxyBtn) batchProxyBtn.style.display = isTempContext ? 'none' : 'inline-flex';
             if (batchMoveGroupBtn) batchMoveGroupBtn.style.display = isTempContext ? 'none' : 'inline-flex';
+            if (batchPinBtn) batchPinBtn.style.display = isTempContext ? 'none' : 'inline-flex';
+            if (batchUnpinBtn) batchUnpinBtn.style.display = isTempContext ? 'none' : 'inline-flex';
             if (batchAddTagBtn) batchAddTagBtn.style.display = 'inline-flex';
             if (batchRemoveTagBtn) batchRemoveTagBtn.style.display = 'inline-flex';
             if (batchDeleteBtn) batchDeleteBtn.style.display = 'inline-flex';

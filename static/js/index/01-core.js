@@ -1307,6 +1307,8 @@
 
                     if (action === 'copy') {
                         copyEmail(accountEmail);
+                    } else if (action === 'togglePin') {
+                        toggleAccountPin(accountId, actionBtn.dataset.accountPinned !== 'true');
                     } else if (action === 'share') {
                         showCreateEmailShareModal(accountId, accountEmail);
                     } else if (action === 'toggleStatus') {

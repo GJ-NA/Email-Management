@@ -2877,3 +2877,514 @@
             border-color: rgba(248, 113, 113, 0.35) !important;
             color: var(--skin-danger) !important;
         }
+
+        /* ==================== 单行上下文工具栏 + 底部页数栏 + 置顶交互 ==================== */
+        .account-toolbar {
+            padding: 7px 10px !important;
+            gap: 6px !important;
+            background: var(--skin-surface-muted) !important;
+            border-bottom: 1px solid var(--skin-border) !important;
+        }
+
+        .account-toolbar-row {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            min-height: 30px;
+            min-width: 0;
+        }
+
+        .account-toolbar-row[hidden] {
+            display: none !important;
+        }
+
+        .account-toolbar.has-selection {
+            background: color-mix(in srgb, var(--skin-accent-soft) 55%, var(--skin-surface)) !important;
+            border-bottom-color: var(--skin-accent-border) !important;
+        }
+
+        .account-master-select {
+            flex: 0 0 auto;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 26px;
+            height: 28px;
+            border-radius: 7px;
+            cursor: pointer;
+            transition: background-color 0.14s ease;
+        }
+
+        .account-master-select:hover {
+            background: var(--skin-surface-hover);
+        }
+
+        .account-master-select__input {
+            width: 15px;
+            height: 15px;
+            margin: 0;
+            cursor: pointer;
+            accent-color: var(--skin-accent);
+        }
+
+        /* 一体化拼合排序控件（排序字段 + 方向无缝融合） */
+        .account-sort-split {
+            flex: 1 1 auto;
+            min-width: 0;
+            display: flex;
+            align-items: stretch;
+            border: 1px solid var(--skin-border);
+            border-radius: 8px;
+            background: var(--skin-surface);
+            transition: border-color 0.14s ease, box-shadow 0.14s ease;
+        }
+
+        .account-sort-split:hover,
+        .account-sort-split:focus-within {
+            border-color: var(--skin-border-strong);
+        }
+
+        .account-sort-split .sort-control__content {
+            gap: 0 !important;
+            width: 100%;
+            min-width: 0;
+        }
+
+        .account-sort-split .account-sort-control {
+            flex: 1 1 auto;
+            min-width: 0;
+        }
+
+        .account-sort-split .account-sort-trigger {
+            border: none !important;
+            border-radius: 7px 0 0 7px !important;
+            background: transparent !important;
+            height: 28px !important;
+            min-height: 28px !important;
+            padding: 0 7px 0 8px !important;
+            gap: 5px !important;
+            justify-content: flex-start !important;
+            font-size: 12px !important;
+            font-weight: 500 !important;
+            color: var(--skin-text) !important;
+            box-shadow: none !important;
+        }
+
+        .account-sort-split .account-sort-trigger:hover {
+            background: var(--skin-surface-hover) !important;
+        }
+
+        .account-sort-split #accountSortLabel {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .account-sort-split .account-sort-caret {
+            margin-left: auto;
+            font-size: 11px !important;
+            color: var(--skin-text-soft) !important;
+        }
+
+        .account-sort-split .account-sort-order-toggle {
+            flex: 0 0 28px !important;
+            width: 28px !important;
+            min-width: 28px !important;
+            height: 28px !important;
+            min-height: 28px !important;
+            border: none !important;
+            border-left: 1px solid var(--skin-border) !important;
+            border-radius: 0 7px 7px 0 !important;
+            background: transparent !important;
+            color: var(--skin-text-muted) !important;
+            font-size: 13px !important;
+            font-weight: 600 !important;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .account-sort-split .account-sort-order-toggle:hover {
+            background: var(--skin-surface-hover) !important;
+            color: var(--skin-text) !important;
+        }
+
+        .account-sort-option {
+            display: flex !important;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+
+        .account-sort-option__hint {
+            font-size: 11px;
+            font-weight: 400;
+            color: var(--skin-text-soft);
+        }
+
+        .account-toolbar-icon {
+            flex-shrink: 0;
+            color: var(--skin-text-soft);
+        }
+
+        /* 紧凑筛选按钮 + 激活角标 */
+        .account-toolbar-row--default .account-filter-menu--filters {
+            flex: 0 0 auto;
+            width: auto !important;
+        }
+
+        .account-toolbar-row--default .account-filter-toggle {
+            width: auto !important;
+            height: 30px !important;
+            min-height: 30px !important;
+            padding: 0 9px !important;
+            gap: 5px !important;
+            justify-content: center !important;
+            border: 1px solid var(--skin-border) !important;
+            border-radius: 8px !important;
+            background: var(--skin-surface) !important;
+            color: var(--skin-text) !important;
+            font-size: 12px !important;
+            font-weight: 500 !important;
+        }
+
+        .account-toolbar-row--default .account-filter-toggle:hover,
+        .account-toolbar-row--default .account-filter-menu.open .account-filter-toggle {
+            border-color: var(--skin-border-strong) !important;
+            background: var(--skin-surface-hover) !important;
+        }
+
+        .account-toolbar-row--default .account-filter-toggle.has-active-filter {
+            border-color: var(--skin-accent-border) !important;
+            background: var(--skin-accent-soft) !important;
+            color: var(--skin-accent) !important;
+        }
+
+        .account-toolbar-row--default .account-filter-toggle.has-active-filter .account-toolbar-icon {
+            color: var(--skin-accent);
+        }
+
+        .account-filter-active-badge {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 16px;
+            height: 16px;
+            padding: 0 4px;
+            border-radius: 999px;
+            background: var(--skin-accent);
+            color: #ffffff;
+            font-size: 10px;
+            font-weight: 700;
+            line-height: 1;
+        }
+
+        .account-filter-active-badge[hidden] {
+            display: none !important;
+        }
+
+        .account-toolbar-row--default .account-filter-popover {
+            left: auto !important;
+            right: 0 !important;
+            width: 268px !important;
+            max-width: calc(100vw - 24px);
+        }
+
+        .account-filter-reset-btn {
+            border: none;
+            background: transparent;
+            color: var(--skin-accent);
+            font-size: 11px;
+            font-weight: 600;
+            cursor: pointer;
+            padding: 2px 6px;
+            border-radius: 5px;
+        }
+
+        .account-filter-reset-btn:hover {
+            background: var(--skin-accent-soft);
+        }
+
+        /* 选中态上下文批量操作条 */
+        .account-selection-pill {
+            flex: 0 0 auto;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 22px;
+            height: 22px;
+            padding: 0 7px;
+            border-radius: 999px;
+            background: var(--skin-accent);
+            color: #ffffff;
+            font-size: 11px;
+            font-weight: 700;
+            line-height: 1;
+        }
+
+        .account-ctx-actions {
+            flex: 1 1 auto;
+            min-width: 0;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .account-ctx-btn {
+            height: 28px;
+            padding: 0 9px;
+            border-radius: 7px;
+            border: 1px solid var(--skin-border);
+            background: var(--skin-surface);
+            color: var(--skin-text);
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+            white-space: nowrap;
+            transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+        }
+
+        .account-ctx-btn:hover:not(:disabled) {
+            border-color: var(--skin-border-strong);
+            background: var(--skin-surface-hover);
+        }
+
+        .account-ctx-btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .account-ctx-btn--verify {
+            border-color: rgba(22, 163, 74, 0.35);
+            background: rgba(22, 163, 74, 0.1);
+            color: #15803d;
+        }
+
+        .account-ctx-btn--verify:hover:not(:disabled) {
+            border-color: rgba(22, 163, 74, 0.55);
+            background: rgba(22, 163, 74, 0.18);
+            color: #166534;
+        }
+
+        :root[data-theme="dark"] .account-ctx-btn--verify {
+            color: #4ade80;
+            background: rgba(34, 197, 94, 0.15);
+            border-color: rgba(74, 222, 128, 0.32);
+        }
+
+        .account-ctx-btn--refresh {
+            border-color: var(--skin-accent-border);
+            background: var(--skin-accent-soft);
+            color: var(--skin-accent);
+        }
+
+        .account-ctx-btn--refresh:hover:not(:disabled) {
+            background: color-mix(in srgb, var(--skin-accent) 18%, transparent);
+        }
+
+        .account-toolbar-row--selection .account-batch-menu {
+            flex: 0 0 auto;
+            width: auto !important;
+        }
+
+        .account-toolbar-row--selection .account-ctx-btn--more {
+            width: auto !important;
+            height: 28px !important;
+            min-height: 28px !important;
+            padding: 0 8px !important;
+            gap: 4px !important;
+            justify-content: center !important;
+            font-weight: 500 !important;
+        }
+
+        .account-toolbar-row--selection .account-ctx-btn--more .account-filter-caret {
+            position: static !important;
+            transform: none !important;
+            font-size: 11px !important;
+        }
+
+        .account-toolbar-row--selection .account-batch-popover {
+            left: auto !important;
+            right: -28px !important;
+            width: 276px !important;
+            max-width: calc(100vw - 24px);
+        }
+
+        .account-ctx-close {
+            flex: 0 0 26px;
+            width: 26px;
+            height: 26px;
+            border: none;
+            border-radius: 6px;
+            background: transparent;
+            color: var(--skin-text-soft);
+            font-size: 17px;
+            line-height: 1;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .account-ctx-close:hover {
+            background: var(--skin-surface-hover);
+            color: var(--skin-text);
+        }
+
+        /* 激活态筛选胶囊 */
+        .account-active-filters {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 5px;
+            padding-top: 2px;
+        }
+
+        .account-active-filters[hidden] {
+            display: none !important;
+        }
+
+        .account-filter-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            max-width: 100%;
+            height: 22px;
+            padding: 0 6px 0 8px;
+            border-radius: 999px;
+            border: 1px solid var(--skin-accent-border);
+            background: var(--skin-accent-soft);
+            color: var(--skin-accent);
+            font-size: 11px;
+            font-weight: 500;
+            line-height: 1;
+        }
+
+        .account-filter-chip__text {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            max-width: 140px;
+        }
+
+        .account-filter-chip__remove {
+            border: none;
+            background: transparent;
+            color: inherit;
+            opacity: 0.75;
+            cursor: pointer;
+            padding: 0 2px;
+            font-size: 13px;
+            line-height: 1;
+            display: inline-flex;
+            align-items: center;
+        }
+
+        .account-filter-chip__remove:hover {
+            opacity: 1;
+        }
+
+        .account-filter-chip-clear {
+            border: none;
+            background: transparent;
+            color: var(--skin-text-soft);
+            font-size: 11px;
+            cursor: pointer;
+            padding: 2px 5px;
+            border-radius: 4px;
+        }
+
+        .account-filter-chip-clear:hover {
+            color: var(--skin-text);
+            background: var(--skin-surface-hover);
+        }
+
+        /* 底部轻量状态条（总计 + 每页数量） */
+        .account-panel-footer {
+            flex-shrink: 0;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 5px 10px;
+            border-top: 1px solid var(--skin-border);
+            background: var(--skin-surface-muted);
+            font-size: 11px;
+            color: var(--skin-text-soft);
+            position: relative;
+            z-index: 15;
+        }
+
+        .account-panel-footer__summary {
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .account-page-size-row--footer {
+            flex: 0 0 auto;
+            width: auto !important;
+            min-height: 24px !important;
+            border: none !important;
+            background: transparent !important;
+        }
+
+        .account-page-size-row--footer::after {
+            right: 6px !important;
+            font-size: 10px !important;
+        }
+
+        .account-page-size-row--footer .account-page-size-trigger {
+            height: 24px !important;
+            min-height: 24px !important;
+            padding: 0 20px 0 7px !important;
+            font-size: 11px !important;
+            border-radius: 6px !important;
+            border-color: transparent !important;
+            background: transparent !important;
+            color: var(--skin-text-muted) !important;
+        }
+
+        .account-page-size-row--footer .account-page-size-trigger:hover,
+        .account-page-size-row--footer .account-page-size-control.open .account-page-size-trigger {
+            border-color: var(--skin-border) !important;
+            background: var(--skin-surface) !important;
+            color: var(--skin-text) !important;
+        }
+
+        .account-page-size-menu--up {
+            top: auto !important;
+            bottom: calc(100% + 4px) !important;
+            left: auto !important;
+            right: 0 !important;
+            min-width: 96px !important;
+        }
+
+        /* 账号卡片置顶样式与快捷置顶按钮 */
+        .account-item.is-pinned {
+            background: color-mix(in srgb, var(--skin-accent-soft) 32%, var(--skin-surface)) !important;
+            border-color: color-mix(in srgb, var(--skin-accent-border) 65%, var(--skin-border)) !important;
+        }
+
+        .account-item.is-pinned.active {
+            background: var(--skin-accent-soft) !important;
+            border-color: var(--skin-accent-border) !important;
+        }
+
+        .account-pin-indicator {
+            flex-shrink: 0;
+            display: inline-flex;
+            align-items: center;
+            color: var(--skin-accent);
+            margin-right: 4px;
+        }
+
+        .account-hover-btn.is-pinned {
+            color: var(--skin-accent) !important;
+            background: var(--skin-accent-soft) !important;
+            border-color: var(--skin-accent-border) !important;
+        }

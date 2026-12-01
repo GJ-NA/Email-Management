@@ -1071,6 +1071,81 @@ class AuditFixesFrontendContractsTests(unittest.TestCase):
         self.assertIn('721358', res['emails'][0]['body_preview'])
         self.assertNotIn('<head', res['emails'][0]['body_preview'].lower())
 
+    def test_account_pin_and_batch_pin_apis_preserve_tag_sort_order(self):
+        client = email_management.app.test_client()
+        with email_management.app.app_context():
+            email_management.init_db()
+            db = email_management.get_db()
+            cur = db.execute(
+                '''INSERT INTO accounts (email, password, client_id, refresh_token, account_type, provider, group_id, sort_order)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)''',
+                ('pin-test-1@outlook.com', 'p', 'cid', 'rt', 'outlook', 'outlook', 1, 0),
+            )
+            acc1 = cur.lastrowid
+            cur2 = db.execute(
+                '''INSERT INTO accounts (email, password, client_id, refresh_token, account_type, provider, group_id, sort_order)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)''',
+                ('pin-test-2@outlook.com', 'p', 'cid', 'rt', 'outlook', 'outlook', 1, 0),
+            )
+            acc2 = cur2.lastrowid
+            tag_id = email_management.add_tag('PinTag', '#2563eb')
+            if tag_id:
+                email_management.add_account_tag(acc1, tag_id)
+            db.commit()
+
+        with client.session_transaction() as sess:
+            sess['logged_in'] = True
+            sess['username'] = 'admin'
+
+        try:
+            r_pin = client.post(f'/api/accounts/{acc1}/pin', json={'pinned': True})
+            self.assertEqual(r_pin.status_code, 200)
+            p_pin = r_pin.get_json()
+            self.assertTrue(p_pin['success'])
+            self.assertTrue(p_pin['pinned'])
+            self.assertGreaterEqual(p_pin['sort_order'], 2)
+
+            # Unpinning a tagged account should fall back to sort_order=1 (not 0)
+            r_unpin = client.post(f'/api/accounts/{acc1}/pin', json={'pinned': False})
+            self.assertEqual(r_unpin.status_code, 200)
+            p_unpin = r_unpin.get_json()
+            self.assertTrue(p_unpin['success'])
+            self.assertFalse(p_unpin['pinned'])
+            if tag_id:
+                self.assertEqual(p_unpin['sort_order'], 1)
+
+            # Batch pin & unpin
+            r_bp = client.post('/api/accounts/batch-pin', json={'account_ids': [acc1, acc2], 'pinned': True})
+            self.assertEqual(r_bp.status_code, 200)
+            self.assertEqual(r_bp.get_json()['updated_count'], 2)
+
+            r_bu = client.post('/api/accounts/batch-pin', json={'account_ids': [acc2], 'pinned': False})
+            self.assertEqual(r_bu.status_code, 200)
+            with email_management.app.app_context():
+                row2 = email_management.get_db().execute(
+                    'SELECT sort_order FROM accounts WHERE id = ?', (acc2,)
+                ).fetchone()
+                self.assertEqual(row2['sort_order'], 0)
+        finally:
+            with email_management.app.app_context():
+                db = email_management.get_db()
+                db.execute('DELETE FROM accounts WHERE id IN (?, ?)', (acc1, acc2))
+                db.commit()
+
+    def test_contextual_account_toolbar_and_footer_contracts(self):
+        layout_html = (ROOT_DIR / 'templates' / 'partials' / 'index' / 'layout.html').read_text(encoding='utf-8')
+        self.assertIn('id="accountToolbarDefaultRow"', layout_html)
+        self.assertIn('id="accountToolbarSelectionRow"', layout_html)
+        self.assertIn('id="accountMasterSelectCheckbox"', layout_html)
+        self.assertIn('id="accountCtxVerifyBtn"', layout_html)
+        self.assertIn('id="accountCtxRefreshBtn"', layout_html)
+        self.assertIn('id="accountActiveFiltersBar"', layout_html)
+        self.assertIn('id="accountPanelFooter"', layout_html)
+        self.assertGreater(
+            layout_html.index('id="accountPageSizeContainer"'),
+            layout_html.index('id="accountList"'),
+        )
+
 
 if __name__ == '__main__':
     unittest.main()

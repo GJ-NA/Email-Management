@@ -183,24 +183,48 @@
                 </div>
             </div>
 
-            <div class="account-toolbar">
-                <div class="account-toolbar-main-grid">
-                    <div class="sort-control toolbar-row account-toolbar-block">
+            <div class="account-toolbar" id="accountToolbar">
+                <!-- 常态单行工具栏：全选 + 一体化排序 + 筛选 -->
+                <div class="account-toolbar-row account-toolbar-row--default" id="accountToolbarDefaultRow">
+                    <label class="account-master-select" title="全选 / 取消全选当前列表">
+                        <input type="checkbox" id="accountMasterSelectCheckbox" class="account-master-select__input"
+                            aria-label="全选当前邮箱" onchange="handleMasterSelectCheckboxChange(this)">
+                    </label>
+
+                    <div class="sort-control account-sort-split">
                         <div class="sort-control__content">
                             <div class="account-sort-control" id="accountSortControl">
                                 <button class="account-sort-trigger" id="accountSortTrigger" type="button"
                                     aria-haspopup="listbox" aria-expanded="false" aria-controls="accountSortMenu"
                                     onclick="toggleAccountSortMenu(event)">
+                                    <svg class="account-toolbar-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <path d="M3 6h13"></path>
+                                        <path d="M3 12h9"></path>
+                                        <path d="M3 18h5"></path>
+                                    </svg>
                                     <span id="accountSortLabel">创建时间</span>
                                     <span class="account-sort-caret" aria-hidden="true">▾</span>
                                 </button>
                                 <div class="account-sort-menu" id="accountSortMenu" role="listbox" aria-label="排序方式">
-                                    <button class="account-sort-option sort-btn" type="button" role="option" data-sort="email" onclick="selectAccountSortOption('email', event)">邮箱名</button>
-                                    <button class="account-sort-option sort-btn is-selected" type="button" role="option" data-sort="created_at" onclick="selectAccountSortOption('created_at', event)">创建时间</button>
-                                    <button class="account-sort-option sort-btn" type="button" role="option" data-sort="sort_order" onclick="selectAccountSortOption('sort_order', event)">自定义顺序</button>
-                                    <button class="account-sort-option sort-btn" type="button" role="option" data-sort="group" onclick="selectAccountSortOption('group', event)">分组</button>
-                                    <button class="account-sort-option sort-btn" type="button" role="option" data-sort="status" onclick="selectAccountSortOption('status', event)">账号状态</button>
-                                    <button class="account-sort-option sort-btn" type="button" role="option" data-sort="last_verify_at" onclick="selectAccountSortOption('last_verify_at', event)">最近验活</button>
+                                    <button class="account-sort-option sort-btn" type="button" role="option" data-sort="sort_order" onclick="selectAccountSortOption('sort_order', event)">
+                                        <span class="account-sort-option__label">置顶 / 标签优先</span>
+                                        <span class="account-sort-option__hint">置顶 → 有标签</span>
+                                    </button>
+                                    <button class="account-sort-option sort-btn is-selected" type="button" role="option" data-sort="created_at" onclick="selectAccountSortOption('created_at', event)">
+                                        <span class="account-sort-option__label">创建时间</span>
+                                    </button>
+                                    <button class="account-sort-option sort-btn" type="button" role="option" data-sort="email" onclick="selectAccountSortOption('email', event)">
+                                        <span class="account-sort-option__label">邮箱名</span>
+                                    </button>
+                                    <button class="account-sort-option sort-btn" type="button" role="option" data-sort="last_verify_at" onclick="selectAccountSortOption('last_verify_at', event)">
+                                        <span class="account-sort-option__label">最近验活</span>
+                                    </button>
+                                    <button class="account-sort-option sort-btn" type="button" role="option" data-sort="status" onclick="selectAccountSortOption('status', event)">
+                                        <span class="account-sort-option__label">账号状态</span>
+                                    </button>
+                                    <button class="account-sort-option sort-btn" type="button" role="option" data-sort="group" onclick="selectAccountSortOption('group', event)">
+                                        <span class="account-sort-option__label">分组</span>
+                                    </button>
                                 </div>
                             </div>
                             <button class="account-sort-order-toggle" id="accountSortOrderToggle" type="button"
@@ -210,106 +234,92 @@
                         </div>
                     </div>
 
-                    <div id="accountPageSizeContainer" class="account-page-size-row account-toolbar-block">
-                        <div class="account-page-size-control" id="accountPageSizeControl">
-                            <button class="account-page-size-trigger" id="accountPageSizeTrigger" type="button"
-                                aria-haspopup="listbox" aria-expanded="false" aria-controls="accountPageSizeMenu"
-                                onclick="toggleAccountPageSizeMenu(event)">
-                                <span class="account-page-size-trigger-content">
-                                    <span>每页</span>
-                                    <span id="accountPageSizeLabel">200</span>
-                                </span>
-                            </button>
-                            <div class="account-page-size-menu" id="accountPageSizeMenu" role="listbox" aria-label="每页数量">
-                                <button class="account-page-size-option" type="button" role="option" data-page-size-option="100" onclick="selectAccountPageSizeOption('100', event)"><span class="account-page-size-option-content"><span>每页</span><span>100</span></span></button>
-                                <button class="account-page-size-option is-selected" type="button" role="option" data-page-size-option="200" onclick="selectAccountPageSizeOption('200', event)"><span class="account-page-size-option-content"><span>每页</span><span>200</span></span></button>
-                                <button class="account-page-size-option" type="button" role="option" data-page-size-option="500" onclick="selectAccountPageSizeOption('500', event)"><span class="account-page-size-option-content"><span>每页</span><span>500</span></span></button>
-                                <button class="account-page-size-option" type="button" role="option" data-page-size-option="1000" onclick="selectAccountPageSizeOption('1000', event)"><span class="account-page-size-option-content"><span>每页</span><span>1000</span></span></button>
-                                <button class="account-page-size-option" type="button" role="option" data-page-size-option="2000" onclick="selectAccountPageSizeOption('2000', event)"><span class="account-page-size-option-content"><span>每页</span><span>2000</span></span></button>
-                                <button class="account-page-size-option" type="button" role="option" data-page-size-option="5000" onclick="selectAccountPageSizeOption('5000', event)"><span class="account-page-size-option-content"><span>每页</span><span>5000</span></span></button>
-                                <button class="account-page-size-option" type="button" role="option" data-page-size-option="10000" onclick="selectAccountPageSizeOption('10000', event)"><span class="account-page-size-option-content"><span>每页</span><span>10000</span></span></button>
+                    <div class="account-filter-menu account-filter-menu--filters" id="accountFilterMenu">
+                        <button class="account-filter-toggle" id="accountFilterToggleBtn" type="button"
+                            aria-expanded="false" aria-controls="accountFilterPopover"
+                            onclick="toggleAccountFilterMenu(event)" aria-label="打开筛选">
+                            <svg class="account-toolbar-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon>
+                            </svg>
+                            <span>筛选</span>
+                            <span class="account-filter-active-badge" id="accountFilterActiveBadge" hidden></span>
+                        </button>
+                        <div class="account-filter-popover" id="accountFilterPopover">
+                            <div class="account-filter-popover__header">
+                                <div class="account-filter-popover__heading">
+                                    <span class="account-filter-popover__title">筛选条件</span>
+                                    <span class="account-filter-popover__summary" id="accountFilterSelectedSummary">未选择邮箱</span>
+                                </div>
+                                <button type="button" class="account-filter-reset-btn" id="accountFilterResetBtn" onclick="clearAllAccountFilters()" hidden>重置</button>
                             </div>
-                            <select id="accountPageSizeSelect" class="account-page-size-select" tabindex="-1"
-                                aria-hidden="true" onchange="handleAccountPageSizeChange(this.value)">
-                                <option value="100">每页 100</option>
-                                <option value="200" selected>每页 200</option>
-                                <option value="500">每页 500</option>
-                                <option value="1000">每页 1000</option>
-                                <option value="2000">每页 2000</option>
-                                <option value="5000">每页 5000</option>
-                                <option value="10000">每页 10000</option>
-                            </select>
+                            <div class="account-filter-popover__section account-filter-popover__tag-section">
+                                <div class="account-filter-popover__section-heading">
+                                    <span class="account-filter-popover__section-title">标签筛选</span>
+                                    <span class="account-filter-popover__section-hint">按标签查看</span>
+                                </div>
+                                <div id="tagFilterContainer" class="account-tag-filter-slot"></div>
+                            </div>
+                            <div class="account-filter-popover__section account-filter-popover__status-section" id="accountVerifyStatusSection">
+                                <div class="account-filter-popover__section-heading">
+                                    <span class="account-filter-popover__section-title">有效状态</span>
+                                    <span class="account-filter-popover__section-hint">单选</span>
+                                </div>
+                                <div class="account-verify-filter-options" role="radiogroup" aria-label="邮箱有效状态">
+                                    <label class="account-verify-filter-option is-selected" data-account-verify-status-option="all">
+                                        <input type="radio" name="accountVerifyStatusFilter" value="all" checked onchange="handleAccountVerifyStatusChange(this.value)">
+                                        <span class="account-verify-filter-dot account-verify-filter-dot--neutral" aria-hidden="true"></span>
+                                        <span class="account-verify-filter-label">全部状态</span>
+                                    </label>
+                                    <label class="account-verify-filter-option" data-account-verify-status-option="unknown">
+                                        <input type="radio" name="accountVerifyStatusFilter" value="unknown" onchange="handleAccountVerifyStatusChange(this.value)">
+                                        <span class="account-verify-filter-dot account-verify-filter-dot--muted" aria-hidden="true"></span>
+                                        <span class="account-verify-filter-label">未验活</span>
+                                    </label>
+                                    <label class="account-verify-filter-option" data-account-verify-status-option="imap_ok">
+                                        <input type="radio" name="accountVerifyStatusFilter" value="imap_ok" onchange="handleAccountVerifyStatusChange(this.value)">
+                                        <span class="account-verify-filter-dot account-verify-filter-dot--imap" aria-hidden="true"></span>
+                                        <span class="account-verify-filter-label">IMAP/POP3有效</span>
+                                    </label>
+                                    <label class="account-verify-filter-option" data-account-verify-status-option="graph_ok">
+                                        <input type="radio" name="accountVerifyStatusFilter" value="graph_ok" onchange="handleAccountVerifyStatusChange(this.value)">
+                                        <span class="account-verify-filter-dot account-verify-filter-dot--graph" aria-hidden="true"></span>
+                                        <span class="account-verify-filter-label">Graph有效</span>
+                                    </label>
+                                    <label class="account-verify-filter-option" data-account-verify-status-option="email_ok">
+                                        <input type="radio" name="accountVerifyStatusFilter" value="email_ok" onchange="handleAccountVerifyStatusChange(this.value)">
+                                        <span class="account-verify-filter-dot account-verify-filter-dot--both" aria-hidden="true"></span>
+                                        <span class="account-verify-filter-label">邮箱有效</span>
+                                    </label>
+                                    <label class="account-verify-filter-option" data-account-verify-status-option="invalid">
+                                        <input type="radio" name="accountVerifyStatusFilter" value="invalid" onchange="handleAccountVerifyStatusChange(this.value)">
+                                        <span class="account-verify-filter-dot account-verify-filter-dot--invalid" aria-hidden="true"></span>
+                                        <span class="account-verify-filter-label">邮箱失效</span>
+                                    </label>
+                                </div>
+                            </div>
                         </div>
                     </div>
+                </div>
 
-                    <div id="accountListOptionsRow" class="toolbar-row account-list-options-row">
-                        <div class="account-filter-menu account-filter-menu--filters account-toolbar-block" id="accountFilterMenu">
-                            <button class="account-filter-toggle" id="accountFilterToggleBtn" type="button"
-                                aria-expanded="false" aria-controls="accountFilterPopover"
-                                onclick="toggleAccountFilterMenu(event)" aria-label="打开筛选">
-                                <span>筛选</span>
-                                <span class="account-filter-caret" aria-hidden="true">▾</span>
-                            </button>
-                            <div class="account-filter-popover" id="accountFilterPopover">
-                                <div class="account-filter-popover__header">
-                                    <div class="account-filter-popover__heading">
-                                        <span class="account-filter-popover__title">筛选条件</span>
-                                        <span class="account-filter-popover__summary" id="accountFilterSelectedSummary">未选择邮箱</span>
-                                    </div>
-                                </div>
-                                <div class="account-filter-popover__section account-filter-popover__tag-section">
-                                    <div class="account-filter-popover__section-heading">
-                                        <span class="account-filter-popover__section-title">标签筛选</span>
-                                        <span class="account-filter-popover__section-hint">按标签查看</span>
-                                    </div>
-                                    <div id="tagFilterContainer" class="account-tag-filter-slot"></div>
-                                </div>
-                                <div class="account-filter-popover__section account-filter-popover__status-section" id="accountVerifyStatusSection">
-                                    <div class="account-filter-popover__section-heading">
-                                        <span class="account-filter-popover__section-title">有效状态</span>
-                                        <span class="account-filter-popover__section-hint">单选</span>
-                                    </div>
-                                    <div class="account-verify-filter-options" role="radiogroup" aria-label="邮箱有效状态">
-                                        <label class="account-verify-filter-option is-selected" data-account-verify-status-option="all">
-                                            <input type="radio" name="accountVerifyStatusFilter" value="all" checked onchange="handleAccountVerifyStatusChange(this.value)">
-                                            <span class="account-verify-filter-dot account-verify-filter-dot--neutral" aria-hidden="true"></span>
-                                            <span class="account-verify-filter-label">全部状态</span>
-                                        </label>
-                                        <label class="account-verify-filter-option" data-account-verify-status-option="unknown">
-                                            <input type="radio" name="accountVerifyStatusFilter" value="unknown" onchange="handleAccountVerifyStatusChange(this.value)">
-                                            <span class="account-verify-filter-dot account-verify-filter-dot--muted" aria-hidden="true"></span>
-                                            <span class="account-verify-filter-label">未验活</span>
-                                        </label>
-                                        <label class="account-verify-filter-option" data-account-verify-status-option="imap_ok">
-                                            <input type="radio" name="accountVerifyStatusFilter" value="imap_ok" onchange="handleAccountVerifyStatusChange(this.value)">
-                                            <span class="account-verify-filter-dot account-verify-filter-dot--imap" aria-hidden="true"></span>
-                                            <span class="account-verify-filter-label">IMAP/POP3有效</span>
-                                        </label>
-                                        <label class="account-verify-filter-option" data-account-verify-status-option="graph_ok">
-                                            <input type="radio" name="accountVerifyStatusFilter" value="graph_ok" onchange="handleAccountVerifyStatusChange(this.value)">
-                                            <span class="account-verify-filter-dot account-verify-filter-dot--graph" aria-hidden="true"></span>
-                                            <span class="account-verify-filter-label">Graph有效</span>
-                                        </label>
-                                        <label class="account-verify-filter-option" data-account-verify-status-option="email_ok">
-                                            <input type="radio" name="accountVerifyStatusFilter" value="email_ok" onchange="handleAccountVerifyStatusChange(this.value)">
-                                            <span class="account-verify-filter-dot account-verify-filter-dot--both" aria-hidden="true"></span>
-                                            <span class="account-verify-filter-label">邮箱有效</span>
-                                        </label>
-                                        <label class="account-verify-filter-option" data-account-verify-status-option="invalid">
-                                            <input type="radio" name="accountVerifyStatusFilter" value="invalid" onchange="handleAccountVerifyStatusChange(this.value)">
-                                            <span class="account-verify-filter-dot account-verify-filter-dot--invalid" aria-hidden="true"></span>
-                                            <span class="account-verify-filter-label">邮箱失效</span>
-                                        </label>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
+                <!-- 选中态上下文批量条：勾选 ≥1 个邮箱后原地切换，高频动作一键直达 -->
+                <div class="account-toolbar-row account-toolbar-row--selection" id="accountToolbarSelectionRow" hidden>
+                    <label class="account-master-select" title="全选 / 取消全选当前列表">
+                        <input type="checkbox" id="accountSelectionMasterCheckbox" class="account-master-select__input"
+                            aria-label="切换全选" onchange="handleMasterSelectCheckboxChange(this)">
+                    </label>
+                    <span class="account-selection-pill" id="accountSelectionPill">0</span>
 
-                        <div class="account-filter-menu account-batch-menu account-toolbar-block" id="accountBatchMenu">
-                            <button class="account-filter-toggle" id="accountBatchToggleBtn" type="button"
+                    <div class="account-ctx-actions">
+                        <button type="button" class="account-ctx-btn account-ctx-btn--verify" id="accountCtxVerifyBtn"
+                            onclick="verifySelectedAccounts()" title="批量验活所选邮箱">验活</button>
+                        <button type="button" class="account-ctx-btn account-ctx-btn--refresh" id="accountCtxRefreshBtn"
+                            onclick="refreshSelectedAccounts()" title="批量刷新所选邮箱 Token">刷新</button>
+
+                        <div class="account-filter-menu account-batch-menu" id="accountBatchMenu">
+                            <button class="account-ctx-btn account-ctx-btn--more account-filter-toggle" id="accountBatchToggleBtn" type="button"
                                 aria-expanded="false" aria-controls="accountBatchPopover"
-                                onclick="toggleAccountBatchMenu(event)" aria-label="打开批量操作">
-                                <span>批量</span>
+                                onclick="toggleAccountBatchMenu(event)" aria-label="更多批量操作">
+                                <span>更多</span>
                                 <span class="account-filter-selection-count" id="accountFilterSelectionCount" hidden></span>
                                 <span class="account-filter-caret" aria-hidden="true">▾</span>
                             </button>
@@ -378,6 +388,8 @@
                                                 <button class="batch-btn batch-btn-accent" id="batchExportAccountsBtn" onclick="exportSelectedAccounts()">导出</button>
                                                 <button class="batch-btn batch-btn-info" id="batchProxyBtn" onclick="showBatchProxyModal()">代理</button>
                                                 <button class="batch-btn batch-btn-neutral" id="batchMoveGroupBtn" onclick="showBatchMoveGroupModal()">移动</button>
+                                                <button class="batch-btn batch-btn-neutral" id="batchPinAccountsBtn" type="button" onclick="batchPinSelectedAccounts(true)">置顶</button>
+                                                <button class="batch-btn batch-btn-neutral" id="batchUnpinAccountsBtn" type="button" onclick="batchPinSelectedAccounts(false)">取消置顶</button>
                                                 <button class="batch-btn batch-btn-neutral" id="batchAddTagBtn" onclick="showBatchTagModal('add')">标签+</button>
                                                 <button class="batch-btn batch-btn-neutral" id="batchRemoveTagBtn" onclick="showBatchTagModal('remove')">标签-</button>
                                             </div>
@@ -397,7 +409,12 @@
                             </div>
                         </div>
                     </div>
+
+                    <button type="button" class="account-ctx-close" onclick="clearAccountSelection()" title="退出选择" aria-label="退出选择">&times;</button>
                 </div>
+
+                <!-- 激活态筛选胶囊栏：无筛选时不占位 -->
+                <div class="account-active-filters" id="accountActiveFiltersBar" hidden aria-label="当前生效的筛选条件"></div>
             </div>
 
             <div class="account-live-task-bar" id="accountLiveTaskBar" hidden aria-live="polite" aria-label="批量任务实时进度">
@@ -424,6 +441,41 @@
             <div class="account-list" id="accountList">
                 <div class="empty-state">
                     <div class="empty-state-text">请从左侧选择一个分组</div>
+                </div>
+            </div>
+
+            <div class="account-panel-footer" id="accountPanelFooter">
+                <span class="account-panel-footer__summary" id="accountPanelFooterSummary">共 0 个</span>
+                <div id="accountPageSizeContainer" class="account-page-size-row account-page-size-row--footer">
+                    <div class="account-page-size-control" id="accountPageSizeControl">
+                        <button class="account-page-size-trigger" id="accountPageSizeTrigger" type="button"
+                            aria-haspopup="listbox" aria-expanded="false" aria-controls="accountPageSizeMenu"
+                            onclick="toggleAccountPageSizeMenu(event)" title="每页加载数量">
+                            <span class="account-page-size-trigger-content">
+                                <span>每页</span>
+                                <span id="accountPageSizeLabel">200</span>
+                            </span>
+                        </button>
+                        <div class="account-page-size-menu account-page-size-menu--up" id="accountPageSizeMenu" role="listbox" aria-label="每页数量">
+                            <button class="account-page-size-option" type="button" role="option" data-page-size-option="100" onclick="selectAccountPageSizeOption('100', event)"><span class="account-page-size-option-content"><span>每页</span><span>100</span></span></button>
+                            <button class="account-page-size-option is-selected" type="button" role="option" data-page-size-option="200" onclick="selectAccountPageSizeOption('200', event)"><span class="account-page-size-option-content"><span>每页</span><span>200</span></span></button>
+                            <button class="account-page-size-option" type="button" role="option" data-page-size-option="500" onclick="selectAccountPageSizeOption('500', event)"><span class="account-page-size-option-content"><span>每页</span><span>500</span></span></button>
+                            <button class="account-page-size-option" type="button" role="option" data-page-size-option="1000" onclick="selectAccountPageSizeOption('1000', event)"><span class="account-page-size-option-content"><span>每页</span><span>1000</span></span></button>
+                            <button class="account-page-size-option" type="button" role="option" data-page-size-option="2000" onclick="selectAccountPageSizeOption('2000', event)"><span class="account-page-size-option-content"><span>每页</span><span>2000</span></span></button>
+                            <button class="account-page-size-option" type="button" role="option" data-page-size-option="5000" onclick="selectAccountPageSizeOption('5000', event)"><span class="account-page-size-option-content"><span>每页</span><span>5000</span></span></button>
+                            <button class="account-page-size-option" type="button" role="option" data-page-size-option="10000" onclick="selectAccountPageSizeOption('10000', event)"><span class="account-page-size-option-content"><span>每页</span><span>10000</span></span></button>
+                        </div>
+                        <select id="accountPageSizeSelect" class="account-page-size-select" tabindex="-1"
+                            aria-hidden="true" onchange="handleAccountPageSizeChange(this.value)">
+                            <option value="100">每页 100</option>
+                            <option value="200" selected>每页 200</option>
+                            <option value="500">每页 500</option>
+                            <option value="1000">每页 1000</option>
+                            <option value="2000">每页 2000</option>
+                            <option value="5000">每页 5000</option>
+                            <option value="10000">每页 10000</option>
+                        </select>
+                    </div>
                 </div>
             </div>
         </section>

@@ -1016,6 +1016,171 @@
         selectedTagFilters = loadAccountTagFilterPreference();
         selectedAccountVerifyStatus = loadAccountVerifyStatusFilterPreference();
 
+        const ACCOUNT_VERIFY_STATUS_LABELS = {
+            all: '全部状态',
+            unknown: '未验活',
+            imap_ok: 'IMAP/POP3有效',
+            graph_ok: 'Graph有效',
+            email_ok: '邮箱有效',
+            invalid: '邮箱失效'
+        };
+
+        function updateAccountPanelFooterSummary(visibleCount = 0) {
+            const summary = document.getElementById('accountPanelFooterSummary');
+            if (!summary) return;
+            const total = Math.max(Number(accountPaginationState?.total) || 0, Number(visibleCount) || 0);
+            if (isTempEmailGroup) {
+                summary.textContent = `共 ${visibleCount} 个临时邮箱`;
+                return;
+            }
+            if (visibleCount < total) {
+                summary.textContent = `显示 ${visibleCount} / ${total} 个`;
+            } else {
+                summary.textContent = `共 ${total} 个`;
+            }
+        }
+
+        function renderAccountActiveFilterChips() {
+            const bar = document.getElementById('accountActiveFiltersBar');
+            const badge = document.getElementById('accountFilterActiveBadge');
+            const toggleBtn = document.getElementById('accountFilterToggleBtn');
+            const resetBtn = document.getElementById('accountFilterResetBtn');
+
+            const verifyStatus = isTempEmailGroup ? 'all' : getAccountVerifyStatusFilterParams();
+            const chips = [];
+
+            if (verifyStatus && verifyStatus !== 'all') {
+                const label = ACCOUNT_VERIFY_STATUS_LABELS[verifyStatus] || verifyStatus;
+                chips.push({
+                    text: label,
+                    onRemove: "handleAccountVerifyStatusChange('all')"
+                });
+            }
+
+            if (selectedTagFilters && selectedTagFilters.size > 0) {
+                const tagMap = new Map((allTags || []).map(tag => [String(tag.id), tag.name]));
+                Array.from(selectedTagFilters).forEach(val => {
+                    const key = String(val);
+                    const text = key === '__untagged__'
+                        ? '无标签'
+                        : `# ${tagMap.get(key) || `标签 ${key}`}`;
+                    chips.push({
+                        text,
+                        onRemove: `removeAccountTagFilter('${escapeJs(key)}')`
+                    });
+                });
+            }
+
+            const activeCount = chips.length;
+            if (badge) {
+                badge.textContent = String(activeCount);
+                badge.hidden = activeCount === 0;
+            }
+            if (toggleBtn) {
+                toggleBtn.classList.toggle('has-active-filter', activeCount > 0);
+            }
+            if (resetBtn) {
+                resetBtn.hidden = activeCount === 0;
+            }
+            if (!bar) return;
+
+            if (activeCount === 0) {
+                bar.innerHTML = '';
+                bar.hidden = true;
+                return;
+            }
+
+            bar.hidden = false;
+            bar.innerHTML = chips.map(chip => `
+                <span class="account-filter-chip" title="${escapeHtml(chip.text)}">
+                    <span class="account-filter-chip__text">${escapeHtml(chip.text)}</span>
+                    <button type="button" class="account-filter-chip__remove" onclick="${chip.onRemove}" aria-label="移除筛选 ${escapeHtml(chip.text)}">&times;</button>
+                </span>
+            `).join('') + (activeCount > 1
+                ? '<button type="button" class="account-filter-chip-clear" onclick="clearAllAccountFilters()">清空</button>'
+                : '');
+        }
+
+        function removeAccountTagFilter(tagValue) {
+            const normalized = normalizeTagFilterSelectionValue(tagValue);
+            if (normalized === null || !selectedTagFilters.has(normalized)) {
+                return;
+            }
+            selectedTagFilters.delete(normalized);
+            saveAccountTagFilterPreference();
+            document.querySelectorAll('#tagFilterContainer .tag-filter-checkbox').forEach(cb => {
+                const val = normalizeTagFilterSelectionValue(cb.value);
+                cb.checked = val !== null && selectedTagFilters.has(val);
+                cb.closest('.tag-filter-option')?.classList.toggle('is-checked', cb.checked);
+            });
+            if (typeof updateTagFilterSummary === 'function') {
+                updateTagFilterSummary();
+            }
+            renderAccountActiveFilterChips();
+            invalidateAccountCaches();
+            if (isTempEmailGroup) {
+                if (currentAccountListSource.length) {
+                    renderTempEmailList(currentAccountListSource);
+                }
+                return;
+            }
+            refreshVisibleAccountList(true);
+        }
+
+        function clearAllAccountFilters() {
+            const hadVerify = selectedAccountVerifyStatus !== 'all';
+            const hadTags = selectedTagFilters && selectedTagFilters.size > 0;
+            if (!hadVerify && !hadTags) return;
+
+            selectedAccountVerifyStatus = 'all';
+            saveAccountVerifyStatusFilterPreference();
+            if (selectedTagFilters) {
+                selectedTagFilters.clear();
+                saveAccountTagFilterPreference();
+            }
+            document.querySelectorAll('#tagFilterContainer .tag-filter-checkbox').forEach(cb => {
+                cb.checked = false;
+                cb.closest('.tag-filter-option')?.classList.remove('is-checked');
+            });
+            if (typeof updateTagFilterSummary === 'function') {
+                updateTagFilterSummary();
+            }
+            syncAccountVerifyStatusFilterUI();
+            invalidateAccountCaches();
+            if (isTempEmailGroup) {
+                if (currentAccountListSource.length) {
+                    renderTempEmailList(currentAccountListSource);
+                }
+                return;
+            }
+            refreshVisibleAccountList(true);
+        }
+
+        async function toggleAccountPin(accountId, targetPinned) {
+            if (!accountId) return;
+            try {
+                const response = await fetch(`/api/accounts/${accountId}/pin`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ pinned: !!targetPinned })
+                });
+                const data = await response.json();
+                if (!response.ok || !data.success) {
+                    handleApiError(data, targetPinned ? '置顶失败' : '取消置顶失败');
+                    return;
+                }
+                if (targetPinned && currentSortBy !== 'sort_order') {
+                    showToast('已置顶（切换到“置顶/标签”排序即可置顶显示）', 'success');
+                } else {
+                    showToast(targetPinned ? '已置顶该邮箱' : '已取消置顶', 'success');
+                }
+                invalidateAccountCaches();
+                refreshVisibleAccountList(true);
+            } catch (error) {
+                showToast(targetPinned ? '置顶失败，请重试' : '取消置顶失败，请重试', 'error');
+            }
+        }
+
         function syncAccountVerifyStatusFilterUI() {
             const currentValue = getAccountVerifyStatusFilterParams();
             document.querySelectorAll('[data-account-verify-status-option]').forEach(option => {
@@ -1026,6 +1191,7 @@
                     input.checked = isSelected;
                 }
             });
+            renderAccountActiveFilterChips();
         }
 
         function setAccountVerifyStatusFilterVisibility(hidden) {
@@ -1665,6 +1831,8 @@
                         onAction: refreshAction,
                         actionTitle: '刷新账号列表'
                     });
+                updateAccountPanelFooterSummary(0);
+                renderAccountActiveFilterChips();
                 updateBatchActionBar();
                 return;
             }
@@ -1675,11 +1843,12 @@
             );
             container.innerHTML = accounts.map(acc => {
                 const verifyMeta = getAccountVerifyStatusMeta(acc);
+                const isPinned = Number(acc.sort_order || 0) >= 2;
                 const emailStyle = acc.last_refresh_status === 'failed' || verifyMeta.isFailed
                     ? 'color: #b42318;'
                     : '';
                 return `
-                <div class="account-item ${currentAccount === acc.email ? 'active' : ''} ${acc.status === 'inactive' ? 'inactive' : ''}"
+                <div class="account-item ${currentAccount === acc.email ? 'active' : ''} ${acc.status === 'inactive' ? 'inactive' : ''} ${isPinned ? 'is-pinned' : ''}"
                      data-account-id="${acc.id}"
                      onclick="handleAccountItemClick(event, '${escapeJs(acc.email)}')">
                     <input type="checkbox" class="account-select-checkbox" value="${acc.id}" 
@@ -1691,6 +1860,7 @@
                     <div class="account-body">
                         <div class="account-title-row">
                             <div class="account-email-wrap">
+                                ${isPinned ? '<span class="account-pin-indicator" title="已置顶" aria-label="已置顶"><svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"></path><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"></path></svg></span>' : ''}
                                 <div class="account-email" title="${escapeHtml(acc.email)}" style="${emailStyle}">
                                     ${escapeHtml(acc.email)}
                                 </div>
@@ -1714,6 +1884,9 @@
                     </div>
                     <div class="account-menu-wrap">
                         <div class="account-hover-actions">
+                            <button class="account-hover-btn ${isPinned ? 'is-pinned' : ''}" type="button" data-account-action="togglePin" data-account-id="${acc.id}" data-account-pinned="${isPinned ? 'true' : 'false'}" title="${isPinned ? '取消置顶' : '置顶邮箱'}" aria-label="${isPinned ? '取消置顶' : '置顶邮箱'}">
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="${isPinned ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"></path><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"></path></svg>
+                            </button>
                             <button class="account-hover-btn" type="button" data-account-action="copy" data-account-email="${escapeHtml(acc.email)}" title="复制邮箱" aria-label="复制邮箱">
                                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
                             </button>
@@ -1723,6 +1896,7 @@
                         </div>
                         <button class="account-menu-trigger" type="button" data-account-menu-toggle="true" title="更多操作">⋯</button>
                         <div class="account-menu-panel">
+                            <button class="account-action-btn" type="button" data-account-action="togglePin" data-account-id="${acc.id}" data-account-pinned="${isPinned ? 'true' : 'false'}">${isPinned ? '取消置顶' : '置顶邮箱'}</button>
                             <button class="account-action-btn" type="button" data-account-action="copy" data-account-email="${escapeHtml(acc.email)}">复制邮箱</button>
                             <button class="account-action-btn" type="button" data-account-action="share" data-account-id="${acc.id}" data-account-email="${escapeHtml(acc.email)}">分享邮箱</button>
                             <button class="account-action-btn" type="button" data-account-action="toggleStatus" data-account-id="${acc.id}" data-account-status="${escapeHtml(acc.status || 'active')}">${acc.status === 'inactive' ? '启用账号' : '停用账号'}</button>
@@ -1738,6 +1912,8 @@
                     checkbox.checked = checkedAccountIds.has(String(checkbox.value));
                 });
             }
+            updateAccountPanelFooterSummary(accounts.length);
+            renderAccountActiveFilterChips();
             updateBatchActionBar();
             maybeLoadMoreAccounts();
         }
@@ -1747,7 +1923,7 @@
         const ACCOUNT_SORT_DEFAULT_ORDERS = {
             created_at: 'desc',
             email: 'asc',
-            sort_order: 'asc',
+            sort_order: 'desc',
             group: 'asc',
             status: 'asc',
             last_verify_at: 'desc'
@@ -1755,7 +1931,7 @@
         const ACCOUNT_SORT_LABELS = {
             created_at: '创建时间',
             email: '邮箱名',
-            sort_order: '自定义顺序',
+            sort_order: '置顶/标签',
             group: '分组',
             status: '账号状态',
             last_verify_at: '最近验活'
@@ -2217,6 +2393,7 @@
                 option.classList.toggle('is-checked', !!checkbox?.checked);
             });
             updateTagFilterSummary();
+            renderAccountActiveFilterChips();
             invalidateAccountCaches();
             if (isTempEmailGroup) {
                 if (currentAccountListSource.length) {

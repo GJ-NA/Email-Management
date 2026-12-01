@@ -1504,6 +1504,94 @@ def api_update_account_status(account_id: int, status: str):
         return jsonify({'success': False, 'error': '更新失败'})
 
 
+@app.route('/api/accounts/<int:account_id>/pin', methods=['POST'])
+@login_required
+def api_toggle_account_pin(account_id: int):
+    """置顶或取消置顶单个账号（复用 sort_order >= 2，取消时回退标签同步值 0/1）。"""
+    data = request.get_json(silent=True) or {}
+    db = get_db()
+    row = db.execute('SELECT id, sort_order FROM accounts WHERE id = ?', (account_id,)).fetchone()
+    if not row:
+        return jsonify({'success': False, 'error': '账号不存在'}), 404
+
+    current_order = normalize_account_sort_order(row['sort_order'], default=0)
+    currently_pinned = current_order >= 2
+    target_pinned = bool(data['pinned']) if 'pinned' in data else (not currently_pinned)
+
+    if target_pinned:
+        max_row = db.execute('SELECT COALESCE(MAX(sort_order), 1) AS max_order FROM accounts').fetchone()
+        next_order = max(2, int(max_row['max_order'] or 1) + 1)
+        db.execute(
+            'UPDATE accounts SET sort_order = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+            (next_order, account_id),
+        )
+        new_sort_order = next_order
+    else:
+        db.execute(
+            'UPDATE accounts SET sort_order = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+            (account_id,),
+        )
+        sync_account_sort_order_with_tags(account_id, db)
+        updated = db.execute('SELECT sort_order FROM accounts WHERE id = ?', (account_id,)).fetchone()
+        new_sort_order = normalize_account_sort_order(updated['sort_order'] if updated else 0, default=0)
+
+    db.commit()
+    return jsonify({
+        'success': True,
+        'id': account_id,
+        'pinned': target_pinned,
+        'sort_order': new_sort_order,
+    })
+
+
+@app.route('/api/accounts/batch-pin', methods=['POST'])
+@login_required
+def api_batch_pin_accounts():
+    """批量置顶或取消置顶账号。"""
+    data = request.get_json(silent=True) or {}
+    raw_ids = data.get('account_ids') or []
+    account_ids = []
+    for item in raw_ids:
+        try:
+            aid = int(item)
+            if aid > 0:
+                account_ids.append(aid)
+        except (TypeError, ValueError):
+            continue
+    if not account_ids:
+        return jsonify({'success': False, 'error': '请选择至少一个账号'}), 400
+
+    target_pinned = bool(data.get('pinned', True))
+    db = get_db()
+    updated_count = 0
+    if target_pinned:
+        max_row = db.execute('SELECT COALESCE(MAX(sort_order), 1) AS max_order FROM accounts').fetchone()
+        next_order = max(2, int(max_row['max_order'] or 1) + 1)
+        for aid in account_ids:
+            cur = db.execute(
+                'UPDATE accounts SET sort_order = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+                (next_order, aid),
+            )
+            if cur.rowcount:
+                updated_count += 1
+                next_order += 1
+    else:
+        for aid in account_ids:
+            cur = db.execute(
+                'UPDATE accounts SET sort_order = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+                (aid,),
+            )
+            if cur.rowcount:
+                sync_account_sort_order_with_tags(aid, db)
+                updated_count += 1
+    db.commit()
+    return jsonify({
+        'success': True,
+        'pinned': target_pinned,
+        'updated_count': updated_count,
+    })
+
+
 @app.route('/api/accounts/<int:account_id>', methods=['DELETE'])
 @login_required
 def api_delete_account(account_id):
