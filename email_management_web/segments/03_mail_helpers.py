@@ -561,8 +561,13 @@ def _get_pooled_http_session(*, is_direct: bool = False) -> requests.Session:
     with _POOLED_HTTP_SESSION_LOCK:
         session = _POOLED_HTTP_SESSIONS.get(pool_key)
         if session is None:
+            from http.cookiejar import DefaultCookiePolicy
+
             session = requests.Session()
             session.trust_env = not is_direct
+            # 严禁跨账号共享 Cookie（特别是微软 OAuth 返回的 fpc/stsservicecookie），
+            # 否则 75+ 次批量验活共享同一个 fpc Cookie 会触发全进程级 AADSTS50196 限流！
+            session.cookies.set_policy(DefaultCookiePolicy(allowed_domains=[]))
             adapter = HTTPAdapter(pool_connections=32, pool_maxsize=64)
             session.mount('https://', adapter)
             session.mount('http://', adapter)

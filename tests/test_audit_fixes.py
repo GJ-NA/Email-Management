@@ -955,6 +955,25 @@ class AuditFixesFrontendContractsTests(unittest.TestCase):
         self.assertEqual(res['error_category'], 'network')
         self.assertEqual(len(imap_calls), 1)
 
+    def test_pooled_http_session_disables_cookie_persistence_to_prevent_aadsts50196(self):
+        from requests.cookies import extract_cookies_to_jar
+        from urllib3.response import HTTPResponse
+
+        email_management._POOLED_HTTP_SESSIONS.clear()
+        for is_direct in (False, True):
+            session = email_management._get_pooled_http_session(is_direct=is_direct)
+            req = email_management.requests.Request(
+                'POST', 'https://login.microsoftonline.com/consumers/oauth2/v2.0/token'
+            ).prepare()
+            raw_resp = HTTPResponse(
+                body=b'{}',
+                headers={'Set-Cookie': 'fpc=poisoned_cookie_value; path=/; secure; HttpOnly'},
+                status=200,
+                preload_content=False,
+            )
+            extract_cookies_to_jar(session.cookies, req, raw_resp)
+            self.assertEqual(len(session.cookies), 0)
+
     def test_outlook_imap_batches_fetch_and_strips_html_head_for_otp_preview(self):
         html_raw = (
             b'From: ChatGPT <noreply@tm.openai.com>\r\n'
