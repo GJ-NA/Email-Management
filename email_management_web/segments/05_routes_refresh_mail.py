@@ -819,7 +819,10 @@ def refresh_outlook_account_token(account: sqlite3.Row, refresh_type: str = 'man
     # 定时刷新可能无 Flask app context，必须把 db_conn 传给代理解析
     proxy_config = get_account_resolved_proxy_config(dict(account), db=db_conn)
     proxy_url = proxy_config.get('proxy_url', '') or ''
-    fallback_proxy_urls = extract_resolved_proxy_failover_urls(proxy_config)
+    fallback_proxy_urls = [
+        proxy_config.get('fallback_proxy_url_1', '') or '',
+        proxy_config.get('fallback_proxy_url_2', '') or '',
+    ]
     log_outbound_proxy_usage(
         f'Token刷新 {account_email}',
         proxy_url or '',

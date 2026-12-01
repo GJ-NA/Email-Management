@@ -132,7 +132,6 @@ def load_verify_accounts(account_ids: List[int]) -> List[Dict[str, Any]]:
             account_dict['proxy_url'] = resolved_proxy.get('proxy_url', '') or ''
             account_dict['fallback_proxy_url_1'] = resolved_proxy.get('fallback_proxy_url_1', '') or ''
             account_dict['fallback_proxy_url_2'] = resolved_proxy.get('fallback_proxy_url_2', '') or ''
-            account_dict['fallback_proxy_urls'] = extract_resolved_proxy_failover_urls(resolved_proxy)
             account_dict['_proxy_resolved'] = True
             accounts.append(account_dict)
         return sorted(accounts, key=lambda row: order.get(row['id'], 999999))
@@ -160,13 +159,10 @@ def verify_one_account(account: Dict[str, Any], probe_imap: bool) -> Dict[str, A
 
     if account.get('_proxy_resolved'):
         proxy_url = str(account.get('proxy_url') or '').strip()
-        if isinstance(account.get('fallback_proxy_urls'), list):
-            fallback_proxy_urls = [str(item or '').strip() for item in account['fallback_proxy_urls']]
-        else:
-            fallback_proxy_urls = [
-                str(account.get('fallback_proxy_url_1') or '').strip(),
-                str(account.get('fallback_proxy_url_2') or '').strip(),
-            ]
+        fallback_proxy_urls = [
+            str(account.get('fallback_proxy_url_1') or '').strip(),
+            str(account.get('fallback_proxy_url_2') or '').strip(),
+        ]
     else:
         expanded_proxy = expand_proxy_config(
             {
@@ -177,7 +173,10 @@ def verify_one_account(account: Dict[str, Any], probe_imap: bool) -> Dict[str, A
             email,
         )
         proxy_url = expanded_proxy.get('proxy_url', '') or ''
-        fallback_proxy_urls = extract_resolved_proxy_failover_urls(expanded_proxy)
+        fallback_proxy_urls = [
+            expanded_proxy.get('fallback_proxy_url_1', '') or '',
+            expanded_proxy.get('fallback_proxy_url_2', '') or '',
+        ]
 
     account_type = normalize_mail_account_type(
         account.get('account_type'), account.get('provider', ''), account.get('email', '')
@@ -310,8 +309,20 @@ def verify_one_account(account: Dict[str, Any], probe_imap: bool) -> Dict[str, A
             return ok, err, rot, ch
         return False, 'Token 验证返回格式无效', '', ''
 
+    def _is_loop_rate_limit_error(error_value: Any) -> bool:
+        text = str(error_value or '').lower()
+        return 'aadsts50196' in text or 'client request loop' in text
+
+    def _is_timeout_error(error_value: Any) -> bool:
+        text = str(error_value or '').lower()
+        return any(marker in text for marker in ('timed out', 'timeout', '超时'))
+
     success, error_message, rotated, successful_channel = _run_oauth_validation()
-    if not success and not is_permanent_mail_auth_error(error_message):
+    if (
+        not success
+        and not is_permanent_mail_auth_error(error_message)
+        and not _is_loop_rate_limit_error(error_message)
+    ):
         time.sleep(VERIFY_TRANSIENT_RETRY_BACKOFF_SECONDS)
         success, error_message, rotated, successful_channel = _run_oauth_validation()
 
@@ -343,7 +354,12 @@ def verify_one_account(account: Dict[str, Any], probe_imap: bool) -> Dict[str, A
                     proxy_url=proxy_url,
                     fallback_proxy_urls=fallback_proxy_urls,
                 )
-                if not graph_result.get('success') and probe_index == 0 and not is_permanent_mail_auth_error(graph_result.get('error')):
+                if (
+                    not graph_result.get('success')
+                    and probe_index == 0
+                    and not is_permanent_mail_auth_error(graph_result.get('error'))
+                    and not _is_loop_rate_limit_error(graph_result.get('error'))
+                ):
                     time.sleep(VERIFY_TRANSIENT_RETRY_BACKOFF_SECONDS)
                     graph_result = get_emails_graph(
                         client_id,
@@ -371,7 +387,13 @@ def verify_one_account(account: Dict[str, Any], probe_imap: bool) -> Dict[str, A
                     proxy_url=proxy_url,
                     fallback_proxy_urls=fallback_proxy_urls,
                 )
-                if not imap_result.get('success') and probe_index == 0 and not is_permanent_mail_auth_error(imap_result.get('error')):
+                if (
+                    not imap_result.get('success')
+                    and probe_index == 0
+                    and not is_permanent_mail_auth_error(imap_result.get('error'))
+                    and not _is_loop_rate_limit_error(imap_result.get('error'))
+                    and not _is_timeout_error(imap_result.get('error'))
+                ):
                     time.sleep(VERIFY_TRANSIENT_RETRY_BACKOFF_SECONDS)
                     imap_result = get_emails_imap(
                         email,
@@ -397,8 +419,9 @@ def verify_one_account(account: Dict[str, Any], probe_imap: bool) -> Dict[str, A
             graph_error = probe_errors.get('graph', 'Graph API 收件探测失败')
             imap_error = probe_errors.get('imap', 'IMAP 收件探测失败')
             result['error'] = f'Graph API: {graph_error}; IMAP: {imap_error}'
-            # OAuth 第一步已通过，第二步收件探测失败大概率是高并发限流/瞬断，默认归入 network 以便低并发复核
-            result['error_category'] = 'permanent' if is_permanent_mail_auth_error(result['error']) else 'network'
+            # 仅按第一步已通过 OAuth 的主通道错误判定是否永久失效，避免 IMAP-only 账号因次通道 Graph 返回 invalid_grant 被误判为永久失效
+            primary_probe_error = probe_errors.get(probe_order[0], result['error'])
+            result['error_category'] = 'permanent' if is_permanent_mail_auth_error(primary_probe_error) else 'network'
 
     return finalize_verify_result(result, started)
 

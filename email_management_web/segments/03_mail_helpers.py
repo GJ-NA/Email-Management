@@ -142,8 +142,6 @@ def is_proxy_connection_error(exc: Exception) -> bool:
 def should_retry_next_proxy(exc: Exception, proxy_candidate: str) -> bool:
     if proxy_candidate == DIRECT_PROXY_SENTINEL:
         return isinstance(exc, (requests.exceptions.ConnectionError, requests.exceptions.Timeout))
-    if isinstance(exc, (requests.exceptions.Timeout, requests.exceptions.SSLError)):
-        return True
     return is_proxy_connection_error(exc)
 
 
@@ -377,6 +375,10 @@ def is_permanent_mail_auth_error(error_value: Any) -> bool:
     text = str(error_value or '').lower()
     if not text:
         return False
+    # AADSTS50196 ("client request loop") 是微软并发限流/防循环保护，虽外层 error=invalid_grant，
+    # 但属于瞬时限流而非账号永久失效，不能直接判死，应交由低并发二轮复核。
+    if 'aadsts50196' in text or 'client request loop' in text:
+        return False
     return any(marker in text for marker in (
         'invalid_grant',
         'aadsts70000',
@@ -399,6 +401,8 @@ def is_transient_mail_error(error_value: Any) -> bool:
     if not text or is_permanent_mail_auth_error(text):
         return False
     return any(marker in text for marker in (
+        'aadsts50196',
+        'client request loop',
         'timed out',
         'timeout',
         '超时',
@@ -1506,7 +1510,7 @@ def get_emails_imap_with_server(account: str, client_id: str, refresh_token: str
 
     connection = None
     try:
-        connection = create_imap_connection(server, IMAP_PORT, proxy_url, fallback_proxy_urls)
+        connection = create_imap_connection(server, IMAP_PORT, proxy_url)
         auth_string = f"user={account}\1auth=Bearer {access_token}\1\1".encode('utf-8')
         connection.authenticate('XOAUTH2', lambda x: auth_string)
 
@@ -1617,7 +1621,7 @@ def get_raw_email_imap(account: str, client_id: str, refresh_token: str, message
 
     connection = None
     try:
-        connection = create_imap_connection(IMAP_SERVER_NEW, IMAP_PORT, proxy_url, fallback_proxy_urls)
+        connection = create_imap_connection(IMAP_SERVER_NEW, IMAP_PORT, proxy_url)
         auth_string = f"user={account}\1auth=Bearer {access_token}\1\1".encode('utf-8')
         connection.authenticate('XOAUTH2', lambda x: auth_string)
 
@@ -1701,7 +1705,7 @@ def _get_email_detail_imap_result_once(account: str, client_id: str, refresh_tok
     access_token = token_result.get('access_token')
     connection = None
     try:
-        connection = create_imap_connection(IMAP_SERVER_NEW, IMAP_PORT, proxy_url, fallback_proxy_urls)
+        connection = create_imap_connection(IMAP_SERVER_NEW, IMAP_PORT, proxy_url)
         auth_string = f"user={account}\1auth=Bearer {access_token}\1\1".encode('utf-8')
         try:
             connection.authenticate('XOAUTH2', lambda x: auth_string)
@@ -2066,53 +2070,18 @@ def has_message_attachments(msg) -> bool:
     return len(extract_message_attachments(msg)) > 0
 
 
-def _open_single_imap_connection(host: str, port: int, ssl_context, proxy_candidate: str = ''):
-    if proxy_candidate and proxy_candidate not in (DIRECT_PROXY_SENTINEL, 'direct'):
-        return ProxyIMAP4SSL(
-            host, port, proxy_url=proxy_candidate, ssl_context=ssl_context, timeout=IMAP_TIMEOUT
-        )
-    log_outbound_proxy_usage('IMAP socket', proxy_candidate or '')
-    return imaplib.IMAP4_SSL(host, port, timeout=IMAP_TIMEOUT, ssl_context=ssl_context)
-
-
-def create_imap_connection(imap_host: str, imap_port: int = 993, proxy_url: str = '',
-                           fallback_proxy_urls: Optional[List[str]] = None):
+def create_imap_connection(imap_host: str, imap_port: int = 993, proxy_url: str = ''):
     host = (imap_host or '').strip()
     port = int(imap_port or 993)
     if not host:
         raise ValueError('IMAP host 不能为空')
     ssl_context = create_mail_ssl_context()
-    candidates = get_proxy_failover_candidates(proxy_url or '', fallback_proxy_urls)
-    if len(candidates) <= 1:
-        single_proxy = candidates[0][1] if candidates else (proxy_url or '')
-        return _open_single_imap_connection(host, port, ssl_context, single_proxy)
-
-    last_exc = None
-    for index, (label, candidate) in enumerate(candidates):
-        try:
-            conn = _open_single_imap_connection(host, port, ssl_context, candidate)
-            if index > 0:
-                app.logger.warning(
-                    "IMAP proxy candidate %s succeeded for %s:%s after previous failures",
-                    label,
-                    host,
-                    port,
-                )
-            return conn
-        except (OSError, ssl.SSLError, imaplib.IMAP4.abort, TimeoutError) as exc:
-            last_exc = exc
-            if index == len(candidates) - 1:
-                raise
-            app.logger.warning(
-                "IMAP proxy candidate %s failed for %s:%s: %s",
-                label,
-                host,
-                port,
-                sanitize_error_details(str(exc)),
-            )
-    if last_exc:
-        raise last_exc
-    return _open_single_imap_connection(host, port, ssl_context, '')
+    if proxy_url and proxy_url not in (DIRECT_PROXY_SENTINEL, 'direct'):
+        return ProxyIMAP4SSL(
+            host, port, proxy_url=proxy_url, ssl_context=ssl_context, timeout=IMAP_TIMEOUT
+        )
+    log_outbound_proxy_usage('IMAP socket', '')
+    return imaplib.IMAP4_SSL(host, port, timeout=IMAP_TIMEOUT, ssl_context=ssl_context)
 
 
 def create_pop3_connection(pop3_host: str, pop3_port: int = 995, proxy_url: str = ''):
@@ -3130,7 +3099,7 @@ def mark_emails_read_imap_batch(email_addr: str, client_id: str, refresh_token: 
 
     connection = None
     try:
-        connection = create_imap_connection(server, IMAP_PORT, proxy_url, fallback_proxy_urls)
+        connection = create_imap_connection(server, IMAP_PORT, proxy_url)
         auth_string = f"user={email_addr}\1auth=Bearer {access_token}\1\1".encode('utf-8')
         connection.authenticate('XOAUTH2', lambda x: auth_string)
         return mark_email_items_seen_imap(connection, items, 'outlook', default_mode='sequence')
@@ -3321,7 +3290,7 @@ def delete_emails_imap_batch(email_addr: str, client_id: str, refresh_token: str
 
     connection = None
     try:
-        connection = create_imap_connection(server, IMAP_PORT, proxy_url, fallback_proxy_urls)
+        connection = create_imap_connection(server, IMAP_PORT, proxy_url)
         auth_string = f"user={email_addr}\1auth=Bearer {access_token}\1\1".encode('utf-8')
         connection.authenticate('XOAUTH2', lambda x: auth_string)
         return delete_email_items_imap(connection, items, 'outlook', default_mode='sequence')
@@ -3660,7 +3629,7 @@ def download_email_attachment_imap_result(account: str, client_id: str, refresh_
 
     connection = None
     try:
-        connection = create_imap_connection(IMAP_SERVER_NEW, IMAP_PORT, proxy_url, fallback_proxy_urls)
+        connection = create_imap_connection(IMAP_SERVER_NEW, IMAP_PORT, proxy_url)
         auth_string = f"user={account}\1auth=Bearer {access_token}\1\1".encode('utf-8')
         connection.authenticate('XOAUTH2', lambda x: auth_string)
 
