@@ -974,6 +974,40 @@ class AuditFixesFrontendContractsTests(unittest.TestCase):
             extract_cookies_to_jar(session.cookies, req, raw_resp)
             self.assertEqual(len(session.cookies), 0)
 
+    def test_close_imap_connection_skips_logout_on_error_and_timeout_scope_applies(self):
+        class FakeImapConn:
+            def __init__(self):
+                self.logout_called = False
+                self.shutdown_called = False
+                self.timeout_set = None
+
+                class _Sock:
+                    def settimeout(s_self, val):
+                        self.timeout_set = val
+
+                self.sock = _Sock()
+
+            def logout(self):
+                self.logout_called = True
+
+            def shutdown(self):
+                self.shutdown_called = True
+
+        err_conn = FakeImapConn()
+        email_management.close_imap_connection(err_conn, had_error=True)
+        self.assertTrue(err_conn.shutdown_called)
+        self.assertFalse(err_conn.logout_called)
+
+        ok_conn = FakeImapConn()
+        email_management.close_imap_connection(ok_conn, had_error=False)
+        self.assertEqual(ok_conn.timeout_set, 2.0)
+        self.assertTrue(ok_conn.logout_called)
+
+        default_timeout = email_management.get_effective_imap_timeout()
+        with email_management.imap_timeout_scope(15.0):
+            self.assertEqual(email_management.get_effective_imap_timeout(), 15.0)
+        self.assertEqual(email_management.get_effective_imap_timeout(), default_timeout)
+
     def test_outlook_imap_batches_fetch_and_strips_html_head_for_otp_preview(self):
         html_raw = (
             b'From: ChatGPT <noreply@tm.openai.com>\r\n'

@@ -1514,6 +1514,7 @@ def get_emails_imap_with_server(account: str, client_id: str, refresh_token: str
     access_token = token_result.get("access_token")
 
     connection = None
+    had_error = False
     try:
         connection = create_imap_connection(server, IMAP_PORT, proxy_url)
         auth_string = f"user={account}\1auth=Bearer {access_token}\1\1".encode('utf-8')
@@ -1597,6 +1598,7 @@ def get_emails_imap_with_server(account: str, client_id: str, refresh_token: str
         emails.sort(key=lambda item: parse_email_datetime(item.get('date')) or datetime.min, reverse=True)
         return {"success": True, "emails": emails}
     except Exception as exc:
+        had_error = True
         return {
             "success": False,
             "error": build_mail_fetch_error(
@@ -1609,11 +1611,7 @@ def get_emails_imap_with_server(account: str, client_id: str, refresh_token: str
             )
         }
     finally:
-        if connection:
-            try:
-                connection.logout()
-            except Exception:
-                pass
+        close_imap_connection(connection, had_error=had_error)
 
 
 def get_raw_email_imap(account: str, client_id: str, refresh_token: str, message_id: str,
@@ -2075,18 +2073,73 @@ def has_message_attachments(msg) -> bool:
     return len(extract_message_attachments(msg)) > 0
 
 
+_IMAP_TIMEOUT_OVERRIDE = threading.local()
+
+
+def get_effective_imap_timeout() -> float:
+    override = getattr(_IMAP_TIMEOUT_OVERRIDE, 'timeout', None)
+    if override is not None:
+        try:
+            value = float(override)
+            if value > 0:
+                return value
+        except (TypeError, ValueError):
+            pass
+    return float(IMAP_TIMEOUT)
+
+
+@contextmanager
+def imap_timeout_scope(timeout_seconds: Optional[float]):
+    previous = getattr(_IMAP_TIMEOUT_OVERRIDE, 'timeout', None)
+    _IMAP_TIMEOUT_OVERRIDE.timeout = timeout_seconds
+    try:
+        yield
+    finally:
+        if previous is None:
+            if hasattr(_IMAP_TIMEOUT_OVERRIDE, 'timeout'):
+                delattr(_IMAP_TIMEOUT_OVERRIDE, 'timeout')
+        else:
+            _IMAP_TIMEOUT_OVERRIDE.timeout = previous
+
+
+def close_imap_connection(connection: Any, *, had_error: bool = False) -> None:
+    """安全关闭 IMAP 连接：异常/超时连接直接 shutdown，避免 logout 在死连接上再卡一个完整超时周期。"""
+    if not connection:
+        return
+    if had_error:
+        try:
+            connection.shutdown()
+            return
+        except Exception:
+            pass
+    try:
+        sock = getattr(connection, 'sock', None)
+        if sock is not None and hasattr(sock, 'settimeout'):
+            sock.settimeout(2.0)
+    except Exception:
+        pass
+    try:
+        connection.logout()
+    except Exception:
+        try:
+            connection.shutdown()
+        except Exception:
+            pass
+
+
 def create_imap_connection(imap_host: str, imap_port: int = 993, proxy_url: str = ''):
     host = (imap_host or '').strip()
     port = int(imap_port or 993)
     if not host:
         raise ValueError('IMAP host 不能为空')
+    timeout = get_effective_imap_timeout()
     ssl_context = create_mail_ssl_context()
     if proxy_url and proxy_url not in (DIRECT_PROXY_SENTINEL, 'direct'):
         return ProxyIMAP4SSL(
-            host, port, proxy_url=proxy_url, ssl_context=ssl_context, timeout=IMAP_TIMEOUT
+            host, port, proxy_url=proxy_url, ssl_context=ssl_context, timeout=timeout
         )
     log_outbound_proxy_usage('IMAP socket', '')
-    return imaplib.IMAP4_SSL(host, port, timeout=IMAP_TIMEOUT, ssl_context=ssl_context)
+    return imaplib.IMAP4_SSL(host, port, timeout=timeout, ssl_context=ssl_context)
 
 
 def create_pop3_connection(pop3_host: str, pop3_port: int = 995, proxy_url: str = ''):
@@ -3103,12 +3156,14 @@ def mark_emails_read_imap_batch(email_addr: str, client_id: str, refresh_token: 
         }
 
     connection = None
+    had_error = False
     try:
         connection = create_imap_connection(server, IMAP_PORT, proxy_url)
         auth_string = f"user={email_addr}\1auth=Bearer {access_token}\1\1".encode('utf-8')
         connection.authenticate('XOAUTH2', lambda x: auth_string)
         return mark_email_items_seen_imap(connection, items, 'outlook', default_mode='sequence')
     except Exception as exc:
+        had_error = True
         return {
             'success': False,
             'success_count': 0,
@@ -3117,11 +3172,7 @@ def mark_emails_read_imap_batch(email_addr: str, client_id: str, refresh_token: 
             'errors': [build_error_payload('IMAP_CONNECT_FAILED', 'IMAP 连接失败', type(exc).__name__, 502, str(exc))],
         }
     finally:
-        if connection:
-            try:
-                connection.logout()
-            except Exception:
-                pass
+        close_imap_connection(connection, had_error=had_error)
 
 
 def mark_emails_read_imap_generic_result(email_addr: str, imap_password: str, imap_host: str,
@@ -3294,12 +3345,14 @@ def delete_emails_imap_batch(email_addr: str, client_id: str, refresh_token: str
         }
 
     connection = None
+    had_error = False
     try:
         connection = create_imap_connection(server, IMAP_PORT, proxy_url)
         auth_string = f"user={email_addr}\1auth=Bearer {access_token}\1\1".encode('utf-8')
         connection.authenticate('XOAUTH2', lambda x: auth_string)
         return delete_email_items_imap(connection, items, 'outlook', default_mode='sequence')
     except Exception as exc:
+        had_error = True
         return {
             'success': False,
             'success_count': 0,
@@ -3309,11 +3362,7 @@ def delete_emails_imap_batch(email_addr: str, client_id: str, refresh_token: str
             'errors': [build_error_payload('IMAP_CONNECT_FAILED', 'IMAP 连接失败', type(exc).__name__, 502, str(exc))],
         }
     finally:
-        if connection:
-            try:
-                connection.logout()
-            except Exception:
-                pass
+        close_imap_connection(connection, had_error=had_error)
 
 
 def delete_emails_imap_generic_result(email_addr: str, imap_password: str, imap_host: str,

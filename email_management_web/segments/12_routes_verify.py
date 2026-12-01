@@ -36,6 +36,10 @@ VERIFY_CONCURRENCY_MAX = 16
 VERIFY_TRANSIENT_RETRY_BACKOFF_SECONDS = 0.8
 VERIFY_NETWORK_RECHECK_WORKERS = 2
 VERIFY_NETWORK_RECHECK_COOLDOWN_SECONDS = 1.5
+VERIFY_IMAP_PROBE_TIMEOUT_SECONDS = max(
+    5.0,
+    min(float(IMAP_TIMEOUT), float(os.getenv('VERIFY_IMAP_PROBE_TIMEOUT', '15'))),
+)
 
 
 def ensure_verify_columns() -> None:
@@ -377,24 +381,7 @@ def verify_one_account(account: Dict[str, Any], probe_imap: bool) -> Dict[str, A
                     break
                 probe_errors['graph'] = sanitize_error_details(str(graph_result.get('error') or 'Graph API 收件探测失败'))
             else:
-                imap_result = get_emails_imap(
-                    email,
-                    client_id,
-                    effective_token,
-                    folder='inbox',
-                    skip=0,
-                    top=1,
-                    proxy_url=proxy_url,
-                    fallback_proxy_urls=fallback_proxy_urls,
-                )
-                if (
-                    not imap_result.get('success')
-                    and probe_index == 0
-                    and not is_permanent_mail_auth_error(imap_result.get('error'))
-                    and not _is_loop_rate_limit_error(imap_result.get('error'))
-                    and not _is_timeout_error(imap_result.get('error'))
-                ):
-                    time.sleep(VERIFY_TRANSIENT_RETRY_BACKOFF_SECONDS)
+                with imap_timeout_scope(VERIFY_IMAP_PROBE_TIMEOUT_SECONDS):
                     imap_result = get_emails_imap(
                         email,
                         client_id,
@@ -405,6 +392,25 @@ def verify_one_account(account: Dict[str, Any], probe_imap: bool) -> Dict[str, A
                         proxy_url=proxy_url,
                         fallback_proxy_urls=fallback_proxy_urls,
                     )
+                if (
+                    not imap_result.get('success')
+                    and probe_index == 0
+                    and not is_permanent_mail_auth_error(imap_result.get('error'))
+                    and not _is_loop_rate_limit_error(imap_result.get('error'))
+                    and not _is_timeout_error(imap_result.get('error'))
+                ):
+                    time.sleep(VERIFY_TRANSIENT_RETRY_BACKOFF_SECONDS)
+                    with imap_timeout_scope(VERIFY_IMAP_PROBE_TIMEOUT_SECONDS):
+                        imap_result = get_emails_imap(
+                            email,
+                            client_id,
+                            effective_token,
+                            folder='inbox',
+                            skip=0,
+                            top=1,
+                            proxy_url=proxy_url,
+                            fallback_proxy_urls=fallback_proxy_urls,
+                        )
                 if imap_result.get('success'):
                     result['verify_status'] = 'imap_ok'
                     result['verify_imap_status'] = 'ok'
