@@ -56,6 +56,7 @@
         const EMAIL_LIST_REQUEST_TIMEOUT_MS = 70000;
         const EMAIL_DETAIL_REQUEST_TIMEOUT_MS = 45000;
         const EMAIL_LIST_LOAD_MORE_THRESHOLD_PX = 96;
+        const MAX_RECENT_EMAILS_LIMIT = 30;
         const TOKEN_REFRESH_REQUEST_TIMEOUT_MS = 70000;
         const BULK_REFRESH_BASE_TIMEOUT_MS = 30000;
         const BULK_REFRESH_PER_ACCOUNT_TIMEOUT_MS = 35000;
@@ -549,11 +550,13 @@
                 return null;
             }
 
-            const filteredEmails = allCache.emails.filter(email => String(email?.folder || '').trim().toLowerCase() === normalizedFolder);
+            const filteredEmails = allCache.emails
+                .filter(email => String(email?.folder || '').trim().toLowerCase() === normalizedFolder)
+                .slice(0, MAX_RECENT_EMAILS_LIMIT);
             const fetchedCount = Number(folderSummary.fetched_count);
             return {
                 emails: filteredEmails,
-                has_more: folderSummary.has_more === true,
+                has_more: false,
                 skip: Number.isFinite(fetchedCount) && fetchedCount >= 0
                     ? Math.max(fetchedCount, filteredEmails.length)
                     : filteredEmails.length,
@@ -676,6 +679,9 @@
 
         function canLoadMoreEmails() {
             const isCloudflareGlobalList = currentMethod === 'cloudflare-admin';
+            if (Array.isArray(currentEmails) && currentEmails.length >= MAX_RECENT_EMAILS_LIMIT) {
+                return false;
+            }
             if (isLoadingMore || !hasMoreEmails || !currentAccount || (isTempEmailGroup && !isCloudflareGlobalList)) {
                 return false;
             }
@@ -1368,7 +1374,7 @@
                 method: currentMethod,
                 folder: currentFolder,
                 skip: String(nextSkip),
-                top: '20'
+                top: String(MAX_RECENT_EMAILS_LIMIT)
             });
             const cache = getEmailListCacheEntry(currentAccount, currentFolder);
             if (currentMethod === 'local' || cache?.local_retention === true) {
@@ -1423,9 +1429,9 @@
                 const data = await response.json();
 
                 if (data.success && data.emails.length > 0) {
-                    // 追加新邮件到列表
-                    currentEmails = currentEmails.concat(data.emails);
-                    hasMoreEmails = data.has_more;
+                    // 追加新邮件到列表（仅保留最新 30 条）
+                    currentEmails = currentEmails.concat(data.emails).slice(0, MAX_RECENT_EMAILS_LIMIT);
+                    hasMoreEmails = currentEmails.length >= MAX_RECENT_EMAILS_LIMIT ? false : data.has_more;
                     currentSkip = currentEmails.length;
 
                     // 移除加载状态

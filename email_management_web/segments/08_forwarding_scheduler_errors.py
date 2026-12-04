@@ -403,7 +403,7 @@ def handle_local_retention_list_request(account: Dict[str, Any], requested_email
                                         folder: str, subject_contains: str,
                                         from_contains: str, keyword: str):
     skip = parse_non_negative_int(request.args.get('skip', 0), 0)
-    top = parse_non_negative_int(request.args.get('top', 20), 20)
+    top = parse_non_negative_int(request.args.get('top', 30), 30)
     if not is_normal_mail_local_retention_enabled():
         result = {
             'success': True,
@@ -439,7 +439,7 @@ def handle_remote_email_list_request(account: Dict[str, Any], requested_email: s
                                      folder: str, subject_contains: str,
                                      from_contains: str, keyword: str):
     skip = parse_non_negative_int(request.args.get('skip', 0), 0)
-    top = parse_non_negative_int(request.args.get('top', 20), 20, 50)
+    top = parse_non_negative_int(request.args.get('top', 30), 30, 30)
     result = fetch_account_emails(account, folder, skip, top)
     if result.get('success'):
         if is_normal_mail_local_retention_enabled():
@@ -485,7 +485,7 @@ def api_external_get_emails_v2():
     email_addr = get_query_arg_preserve_plus('email', '').strip()
     folder = normalize_folder_name(request.args.get('folder', 'inbox'))
     skip = parse_non_negative_int(request.args.get('skip', 0), 0)
-    top = parse_non_negative_int(request.args.get('top', 1), 1, 50)
+    top = parse_non_negative_int(request.args.get('top', 1), 1, 30)
     subject_contains = get_query_arg_preserve_plus('subject_contains', '').strip().lower()
     from_contains = get_query_arg_preserve_plus('from_contains', '').strip().lower()
     keyword = get_query_arg_preserve_plus('keyword', '').strip().lower()

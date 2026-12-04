@@ -27,26 +27,26 @@
             user-select: none;
         }
 
-        /* 左上品牌水晶薄镜片（无高饱和蓝糖果块） */
+        /* 左上品牌冰晶棱镜徽标 */
         .navbar-brand-mark {
-            width: 30px;
-            height: 30px;
+            width: 32px;
+            height: 32px;
             border-radius: 9px;
-            background: var(--lg-logo-bg);
-            color: var(--lg-logo-ink);
-            border: 1px solid var(--lg-logo-border);
-            box-shadow: var(--lg-logo-shadow);
-            -webkit-backdrop-filter: blur(12px);
-            backdrop-filter: blur(12px);
             display: inline-flex;
             align-items: center;
             justify-content: center;
             flex-shrink: 0;
+            filter: drop-shadow(0 4px 10px rgba(2, 132, 199, 0.16));
+        }
+
+        :root[data-theme="dark"] .navbar-brand-mark {
+            filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.45));
         }
 
         .navbar-brand-mark svg {
-            width: 15px;
-            height: 15px;
+            width: 32px;
+            height: 32px;
+            display: block;
         }
 
         .navbar-brand-title {

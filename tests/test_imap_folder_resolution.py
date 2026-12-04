@@ -1374,7 +1374,7 @@ class ExternalAccountsApiTests(unittest.TestCase):
         self.assertEqual(called_account['email'], 'user@outlook.com')
         self.assertEqual(called_folder, 'inbox')
         self.assertEqual(called_skip, 2)
-        self.assertEqual(called_top, 20)
+        self.assertEqual(called_top, 30)
 
     def test_parse_non_negative_int_defaults_negative_and_invalid_values(self):
         self.assertEqual(email_management.parse_non_negative_int('-3', 20), 0)
@@ -1428,7 +1428,7 @@ class ExternalAccountsApiTests(unittest.TestCase):
         self.assertEqual(called_account['email'], 'user@outlook.com')
         self.assertEqual(called_folder, 'inbox')
         self.assertEqual(called_skip, 0)
-        self.assertEqual(called_top, 50)
+        self.assertEqual(called_top, 30)
 
     def test_internal_emails_plus_address_prefers_exact_match(self):
         with self.app.app_context():
@@ -1465,7 +1465,7 @@ class ExternalAccountsApiTests(unittest.TestCase):
         self.assertEqual(called_account['email'], 'user+vip@outlook.com')
         self.assertEqual(called_folder, 'inbox')
         self.assertEqual(called_skip, 0)
-        self.assertEqual(called_top, 20)
+        self.assertEqual(called_top, 30)
 
     def test_internal_emails_ignores_email_query_override(self):
         expected_result = {
@@ -1491,7 +1491,7 @@ class ExternalAccountsApiTests(unittest.TestCase):
         self.assertEqual(called_account['email'], 'user@outlook.com')
         self.assertEqual(called_folder, 'inbox')
         self.assertEqual(called_skip, 0)
-        self.assertEqual(called_top, 20)
+        self.assertEqual(called_top, 30)
 
     def test_internal_emails_plus_address_falls_back_to_alias_with_plus(self):
         with self.app.app_context():
@@ -1534,7 +1534,7 @@ class ExternalAccountsApiTests(unittest.TestCase):
         self.assertEqual(called_account['matched_alias'], 'alias+team@example.com')
         self.assertEqual(called_folder, 'inbox')
         self.assertEqual(called_skip, 0)
-        self.assertEqual(called_top, 20)
+        self.assertEqual(called_top, 30)
 
     def test_internal_emails_preserves_plus_in_filter_params(self):
         expected_result = {
@@ -1737,7 +1737,7 @@ class ExternalAccountsApiTests(unittest.TestCase):
         self.assertEqual(called_account['email'], 'user@outlook.com')
         self.assertEqual(called_folder, 'inbox')
         self.assertEqual(called_skip, 0)
-        self.assertEqual(called_top, 50)
+        self.assertEqual(called_top, 30)
 
     def test_legacy_external_emails_clamps_non_numeric_and_negative_pagination(self):
         expected_result = {

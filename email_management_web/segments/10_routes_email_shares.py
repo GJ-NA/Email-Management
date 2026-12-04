@@ -474,7 +474,7 @@ def api_email_share_get_emails(token):
         return mismatch_response
 
     skip = parse_non_negative_int(request.args.get('skip', 0), 0)
-    top = parse_non_negative_int(request.args.get('top', 20), 20, 50)
+    top = parse_non_negative_int(request.args.get('top', 30), 30, 30)
     return jsonify(fetch_account_emails(account, folder, skip, top))
 
 

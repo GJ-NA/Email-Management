@@ -485,7 +485,7 @@ def request_cloudflare_ai_usernames(config: Dict[str, Any], count: int,
     return {'success': True, 'usernames': usernames, 'raw_usernames': parsed_usernames, 'seed': request_seed}
 
 
-def normalize_cloudflare_admin_mail_limit(value: Any, default: int = 50, maximum: int = 100) -> int:
+def normalize_cloudflare_admin_mail_limit(value: Any, default: int = 30, maximum: int = 100) -> int:
     try:
         limit = int(value)
     except (TypeError, ValueError):
@@ -501,7 +501,7 @@ def normalize_cloudflare_admin_mail_offset(value: Any) -> int:
     return max(0, offset)
 
 
-def cloudflare_get_admin_messages(limit: int = 50, offset: int = 0, address: str = '',
+def cloudflare_get_admin_messages(limit: int = 30, offset: int = 0, address: str = '',
                                   channel: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """通过 Cloudflare 管理员接口获取全局邮件列表"""
     params = {'limit': limit, 'offset': offset}
@@ -697,7 +697,7 @@ def parse_cloudflare_temp_messages(email_addr: str, messages: List[Dict[str, Any
 
 
 def fetch_cloudflare_temp_messages(email_addr: str, temp_email: Optional[Dict[str, Any]],
-                                   limit: int = 50, offset: int = 0) -> Dict[str, Any]:
+                                   limit: int = 30, offset: int = 0) -> Dict[str, Any]:
     """通过管理员接口获取 Cloudflare 临时邮箱邮件"""
     channel = get_cloudflare_channel_for_temp_email(temp_email)
     if not channel:
@@ -1843,7 +1843,7 @@ def api_get_cloudflare_domains():
 @login_required
 def api_get_cloudflare_admin_messages():
     """获取 Cloudflare Temp Email 全局邮件列表"""
-    limit = normalize_cloudflare_admin_mail_limit(request.args.get('limit', 50))
+    limit = normalize_cloudflare_admin_mail_limit(request.args.get('limit', 30))
     offset = normalize_cloudflare_admin_mail_offset(request.args.get('offset', 0))
     channel_id = request.args.get('channel_id')
     if channel_id:
@@ -2155,7 +2155,7 @@ def api_get_temp_email_messages(email_addr):
     save_temp_email_messages(email_addr, unified_messages)
 
     formatted = []
-    for msg in unified_messages:
+    for msg in unified_messages[:30]:
         formatted.append({
             'id': msg.get('id'),
             'from': msg.get('from_address', '未知'),
@@ -2236,7 +2236,7 @@ def api_refresh_temp_email_messages(email_addr):
     saved = save_temp_email_messages(email_addr, unified_messages)
 
     formatted = []
-    for msg in unified_messages:
+    for msg in unified_messages[:30]:
         formatted.append({
             'id': msg.get('id'),
             'from': msg.get('from_address', '未知'),

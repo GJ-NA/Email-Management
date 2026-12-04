@@ -625,7 +625,7 @@ def api_external_get_emails():
     email_addr = get_query_arg_preserve_plus('email', '').strip()
     folder = request.args.get('folder', 'inbox').strip().lower()
     skip = parse_non_negative_int(request.args.get('skip', 0), 0)
-    top = parse_non_negative_int(request.args.get('top', 20), 20, 50)
+    top = parse_non_negative_int(request.args.get('top', 30), 30, 30)
 
     if not email_addr:
         return jsonify({'success': False, 'error': '缺少 email 参数'}), 400

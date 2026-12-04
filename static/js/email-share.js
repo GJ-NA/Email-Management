@@ -1,5 +1,6 @@
 (function () {
     const token = document.body.dataset.shareToken || '';
+    const MAX_RECENT_SHARE_EMAILS = 30;
     let currentFolder = 'inbox';
     let currentEmails = [];
     let currentSkip = 0;
@@ -327,17 +328,17 @@
         
         const params = new URLSearchParams({
             folder: currentFolder,
-            skip: String(currentSkip),
-            top: '20'
+            skip: '0',
+            top: String(MAX_RECENT_SHARE_EMAILS)
         });
         
         try {
             const data = await requestJson(`/api/share/email/${encodeURIComponent(token)}/emails?${params.toString()}`);
-            const items = Array.isArray(data.emails) ? data.emails : [];
+            const items = (Array.isArray(data.emails) ? data.emails : []).slice(0, MAX_RECENT_SHARE_EMAILS);
             currentMethod = data.remote_method || data.method || currentMethod;
-            currentEmails = append ? currentEmails.concat(items) : items;
-            currentSkip += items.length;
-            hasMore = !!data.has_more;
+            currentEmails = items;
+            currentSkip = currentEmails.length;
+            hasMore = false;
             
             const methodTag = document.getElementById('shareMethodTag');
             if (methodTag) {

@@ -146,10 +146,59 @@ def extension_login(token):
 
 @app.route('/favicon.ico')
 def favicon():
-    """返回内联 SVG favicon，避免 500 错误"""
-    svg = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-        <rect width="100" height="100" rx="20" fill="#1a1a1a"/>
-        <text x="50" y="55" font-size="60" text-anchor="middle" dominant-baseline="middle">📧</text>
+    """返回内联极昼冰晶棱镜 SVG favicon"""
+    svg = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+        <defs>
+            <linearGradient id="fTile" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#FFFFFF"/>
+                <stop offset="55%" stop-color="#EBF7FF"/>
+                <stop offset="100%" stop-color="#D2ECFF"/>
+            </linearGradient>
+            <linearGradient id="fVault" x1="32" y1="20" x2="32" y2="42" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#0369A1"/>
+                <stop offset="100%" stop-color="#082F49"/>
+            </linearGradient>
+            <linearGradient id="fWingL" x1="10" y1="22" x2="36" y2="52" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#7DD3FC"/>
+                <stop offset="50%" stop-color="#38BDF8"/>
+                <stop offset="100%" stop-color="#0284C7"/>
+            </linearGradient>
+            <linearGradient id="fWingR" x1="54" y1="22" x2="28" y2="52" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#93C5FD"/>
+                <stop offset="50%" stop-color="#38BDF8"/>
+                <stop offset="100%" stop-color="#0369A1"/>
+            </linearGradient>
+            <linearGradient id="fFlap" x1="32" y1="33" x2="32" y2="52" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#E0F2FE"/>
+                <stop offset="45%" stop-color="#7DD3FC"/>
+                <stop offset="100%" stop-color="#0EA5E9"/>
+            </linearGradient>
+            <linearGradient id="fSeal" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#FED7AA"/>
+                <stop offset="35%" stop-color="#FB923C"/>
+                <stop offset="100%" stop-color="#EA580C"/>
+            </linearGradient>
+            <clipPath id="fEnv">
+                <rect x="9" y="21" width="46" height="31" rx="7"/>
+            </clipPath>
+        </defs>
+        <rect x="2.5" y="2.5" width="59" height="59" rx="15.5" fill="url(#fTile)"/>
+        <rect x="3.25" y="3.25" width="57.5" height="57.5" rx="14.75" stroke="#38BDF8" stroke-opacity="0.72" stroke-width="1.5"/>
+        <rect x="4.75" y="4.75" width="54.5" height="54.5" rx="13.25" stroke="#FFFFFF" stroke-width="1.5"/>
+        <rect x="9" y="21" width="46" height="31" rx="7" fill="url(#fVault)"/>
+        <rect x="15" y="12" width="34" height="25" rx="5.5" fill="#FFFFFF"/>
+        <rect x="19" y="16.8" width="10" height="3.4" rx="1.7" fill="#FB923C"/>
+        <rect x="31" y="16.8" width="14" height="3.4" rx="1.7" fill="#38BDF8" fill-opacity="0.75"/>
+        <g clip-path="url(#fEnv)">
+            <path d="M9 22 L35 39 L9 52 Z" fill="url(#fWingL)"/>
+            <path d="M55 22 L29 39 L55 52 Z" fill="url(#fWingR)"/>
+            <path d="M9 52 L28 36 Q32 33 36 36 L55 52 Z" fill="url(#fFlap)"/>
+            <path d="M10 22.5 L32 37 L54 22.5" stroke="#FFFFFF" stroke-width="1.6" stroke-linejoin="round"/>
+            <path d="M11 51.2 L28.5 36.5 Q32 33.8 35.5 36.5 L53 51.2" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round"/>
+        </g>
+        <g transform="translate(32 36) rotate(45)">
+            <rect x="-6.4" y="-6.4" width="12.8" height="12.8" rx="3.5" fill="url(#fSeal)" stroke="#FFFFFF" stroke-width="1.4"/>
+        </g>
     </svg>'''
     response = make_response(svg)
     response.headers['Content-Type'] = 'image/svg+xml'

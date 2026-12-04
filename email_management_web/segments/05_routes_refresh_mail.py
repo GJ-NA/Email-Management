@@ -4150,7 +4150,7 @@ def is_imap_auth_failure_result(result: Dict[str, Any]) -> bool:
 
 
 def try_163_pop3_fallback(account: Dict[str, Any], password: str, skip: int = 0,
-                          top: int = 20, proxy_url: str = '') -> Optional[Dict[str, Any]]:
+                          top: int = 30, proxy_url: str = '') -> Optional[Dict[str, Any]]:
     """Try 163 POP3 with the same client authorization code after IMAP auth fails."""
     email_addr = str(account.get('email') or '').strip()
     provider = normalize_provider(account.get('provider'), email_addr)
@@ -4449,7 +4449,7 @@ def fetch_account_emails(account: Dict[str, Any], folder: str, skip: int, top: i
         )
 
     if folder_name == 'all':
-        merged_top = max(1, min(100, top * 2))
+        merged_top = max(1, min(100, top))
         folder_jobs = ('inbox', 'junkemail')
         results = {}
         executor = ThreadPoolExecutor(max_workers=len(folder_jobs), thread_name_prefix='mail-folder-fetch')
@@ -4537,10 +4537,10 @@ def api_get_emails(email_addr):
     local_retention_request = is_local_retention_request()
     if local_retention_request:
         skip = parse_non_negative_int(request.args.get('skip', 0), 0)
-        top = parse_non_negative_int(request.args.get('top', 20), 20)
+        top = parse_non_negative_int(request.args.get('top', 30), 30)
         return jsonify(fetch_retained_normal_mail_list(account, folder, skip, top))
     skip = parse_non_negative_int(request.args.get('skip', 0), 0)
-    top = parse_non_negative_int(request.args.get('top', 20), 20, 50)
+    top = parse_non_negative_int(request.args.get('top', 30), 30, 30)
     result = fetch_account_emails(account, folder, skip, top)
     return jsonify(result)
 

@@ -1,4 +1,4 @@
-        /* global EMAIL_DETAIL_REQUEST_TIMEOUT_MS, EMAIL_LIST_REQUEST_TIMEOUT_MS, adjustIframeHeight, applyEmailListCache, closeMobilePanels, closeNavbarActionsMenu, copyCurrentEmail, currentAccount, currentAccountType, currentEmailDetail, currentEmailId, currentEmails, currentFolder, currentMethod, currentSkip, emailListCache, escapeHtml, fetchWithTimeout, formatDate, getEmailListCacheEntry, getFolderDisplayName, getNextEmailSkipFromCache, handleApiError, hasMoreEmails, invalidateEmailListCache, isNormalMailLocalRetentionEnabled, isTempEmailGroup, isTimeoutAbortError, loadCloudflareGlobalMessages, mergeFolderSummaries, normalizeFolderSummaries, renderCloudflareGlobalFilterBar, renderEmptyStateMarkup, scheduleEmailListLoadCheck, showEmailFetchErrorModal, showMobileEmailDetail, showToast, updateMobileContext, updateModalBodyState */
+        /* global EMAIL_DETAIL_REQUEST_TIMEOUT_MS, EMAIL_LIST_REQUEST_TIMEOUT_MS, MAX_RECENT_EMAILS_LIMIT, adjustIframeHeight, applyEmailListCache, closeMobilePanels, closeNavbarActionsMenu, copyCurrentEmail, currentAccount, currentAccountType, currentEmailDetail, currentEmailId, currentEmails, currentFolder, currentMethod, currentSkip, emailListCache, escapeHtml, fetchWithTimeout, formatDate, getEmailListCacheEntry, getFolderDisplayName, getNextEmailSkipFromCache, handleApiError, hasMoreEmails, invalidateEmailListCache, isNormalMailLocalRetentionEnabled, isTempEmailGroup, isTimeoutAbortError, loadCloudflareGlobalMessages, mergeFolderSummaries, normalizeFolderSummaries, renderCloudflareGlobalFilterBar, renderEmptyStateMarkup, scheduleEmailListLoadCheck, showEmailFetchErrorModal, showMobileEmailDetail, showToast, updateMobileContext, updateModalBodyState */
 
         // ==================== 邮件相关 ====================
 
@@ -166,13 +166,15 @@
                 newEmails.push(emailItem);
             });
 
+            const recentLimit = typeof MAX_RECENT_EMAILS_LIMIT === 'number' ? MAX_RECENT_EMAILS_LIMIT : 30;
             mergedEmails.sort((left, right) => getEmailListTimestamp(right) - getEmailListTimestamp(left));
-            return { emails: mergedEmails, newEmails };
+            return { emails: mergedEmails.slice(0, recentLimit), newEmails };
         }
 
         function cacheEmailListResponse(cacheKey, data, method, methodLabel, options = {}) {
-            const emails = Array.isArray(data.emails) ? data.emails : [];
-            const disableLoadMore = options.disableLoadMore === true;
+            const recentLimit = typeof MAX_RECENT_EMAILS_LIMIT === 'number' ? MAX_RECENT_EMAILS_LIMIT : 30;
+            const emails = (Array.isArray(data.emails) ? data.emails : []).slice(0, recentLimit);
+            const disableLoadMore = options.disableLoadMore !== false;
             const folderSummaries = options.folderSummaries || data.folder_summaries;
             emailListCache[cacheKey] = {
                 emails,
@@ -194,15 +196,17 @@
         }
 
         function applyEmailListResponse(cacheKey, data, options = {}) {
-            const emails = Array.isArray(data.emails) ? data.emails : [];
-            const { method, remoteMethod, methodLabel, disableLoadMore } = getEmailListMethodMetadata(data, options);
+            const recentLimit = typeof MAX_RECENT_EMAILS_LIMIT === 'number' ? MAX_RECENT_EMAILS_LIMIT : 30;
+            const emails = (Array.isArray(data.emails) ? data.emails : []).slice(0, recentLimit);
+            const { method, remoteMethod, methodLabel } = getEmailListMethodMetadata(data, options);
+            const disableLoadMore = options.disableLoadMore !== false;
 
             currentEmails = emails;
             currentMethod = method;
             hasMoreEmails = disableLoadMore ? false : data.has_more === true;
             currentSkip = currentEmails.length;
 
-            cacheEmailListResponse(cacheKey, data, method, methodLabel, {
+            cacheEmailListResponse(cacheKey, { ...data, emails: currentEmails }, method, methodLabel, {
                 disableLoadMore,
                 remoteMethod
             });
@@ -280,10 +284,11 @@
             markNewlySyncedEmailRows(newlySyncedRows, pending.options.folder);
             currentEmails = mergeResult.emails;
             currentMethod = method;
-            hasMoreEmails = pending.data.has_more === true;
+            hasMoreEmails = false;
             currentSkip = currentEmails.length;
 
             cacheEmailListResponse(pending.cacheKey, { ...pending.data, emails: currentEmails }, method, methodLabel, {
+                disableLoadMore: true,
                 remoteMethod
             });
             updateEmailListHeader(methodLabel, currentEmails.length);
@@ -317,9 +322,12 @@
             const { method, remoteMethod, methodLabel } = getEmailListMethodMetadata(data, options);
             currentEmails = mergedResult.emails;
             currentMethod = method;
-            hasMoreEmails = data.has_more === true;
+            hasMoreEmails = false;
             currentSkip = currentEmails.length;
-            cacheEmailListResponse(cacheKey, { ...data, emails: currentEmails }, method, methodLabel, { remoteMethod });
+            cacheEmailListResponse(cacheKey, { ...data, emails: currentEmails }, method, methodLabel, {
+                disableLoadMore: true,
+                remoteMethod
+            });
             updateEmailListHeader(methodLabel, currentEmails.length);
             renderEmailList(currentEmails);
             maybeAutoOpenFirstDesktopEmail();
@@ -333,12 +341,13 @@
                 return false;
             }
             try {
+                const recentLimit = typeof MAX_RECENT_EMAILS_LIMIT === 'number' ? MAX_RECENT_EMAILS_LIMIT : 30;
                 const response = await fetchWithTimeout(
                     buildEmailListRequestUrl(email, {
                         source: 'local',
                         folder: currentFolder,
                         skip: 0,
-                        top: 20
+                        top: recentLimit
                     }),
                     {
                         timeoutMs: EMAIL_LIST_REQUEST_TIMEOUT_MS,
@@ -402,6 +411,7 @@
         }
 
         async function fetchRemoteEmails(email, cacheKey, options = {}) {
+            const recentLimit = typeof MAX_RECENT_EMAILS_LIMIT === 'number' ? MAX_RECENT_EMAILS_LIMIT : 30;
             const requestFolder = options.folder || currentFolder;
             const requestMethod = options.method || getRemoteMailboxMethodFallback();
             const response = await fetchWithTimeout(
@@ -409,7 +419,7 @@
                     method: requestMethod,
                     folder: requestFolder,
                     skip: 0,
-                    top: 20
+                    top: recentLimit
                 }),
                 {
                     timeoutMs: EMAIL_LIST_REQUEST_TIMEOUT_MS,

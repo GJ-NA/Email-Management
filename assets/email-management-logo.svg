@@ -1,0 +1,172 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <clipPath id="tileClip">
+      <rect x="24" y="24" width="464" height="464" rx="112"/>
+    </clipPath>
+    <clipPath id="envBodyClip">
+      <rect x="88" y="168" width="336" height="236" rx="42"/>
+    </clipPath>
+
+    <!-- 第 1 层：极昼冰晶超椭圆光学底座（无半椭圆塑料反光弧） -->
+    <linearGradient id="tileBase" x1="48" y1="32" x2="464" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="52%" stop-color="#EDF7FF"/>
+      <stop offset="100%" stop-color="#D6EDFF"/>
+    </linearGradient>
+
+    <radialGradient id="coralAura" cx="412" cy="96" r="185" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FB923C" stop-opacity="0.22"/>
+      <stop offset="60%" stop-color="#FDBA74" stop-opacity="0.07"/>
+      <stop offset="100%" stop-color="#FB923C" stop-opacity="0"/>
+    </radialGradient>
+
+    <radialGradient id="iceAura" cx="116" cy="424" r="230" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="silkRibbon" x1="32" y1="104" x2="476" y2="332" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.26"/>
+      <stop offset="52%" stop-color="#60A5FA" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+
+    <linearGradient id="tileOuterRim" x1="56" y1="32" x2="456" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7DD3FC" stop-opacity="0.85"/>
+      <stop offset="50%" stop-color="#38BDF8" stop-opacity="0.65"/>
+      <stop offset="100%" stop-color="#0284C7" stop-opacity="0.55"/>
+    </linearGradient>
+
+    <linearGradient id="tileInnerBevel" x1="64" y1="38" x2="448" y2="474" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.98"/>
+      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.35"/>
+    </linearGradient>
+
+    <!-- 第 2 层：信封深海蓝晶内腔 -->
+    <linearGradient id="vaultDeep" x1="256" y1="168" x2="256" y2="312" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0369A1"/>
+      <stop offset="100%" stop-color="#082F49"/>
+    </linearGradient>
+
+    <!-- 第 3 层：升起的纯白磨砂水晶信笺 -->
+    <linearGradient id="crystalCard" x1="256" y1="104" x2="256" y2="306" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="68%" stop-color="#F7FCFF"/>
+      <stop offset="100%" stop-color="#E0F2FE"/>
+    </linearGradient>
+
+    <linearGradient id="cardCoralTag" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#FB923C"/>
+      <stop offset="100%" stop-color="#EA580C"/>
+    </linearGradient>
+
+    <linearGradient id="cardSkyLine" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.78"/>
+      <stop offset="100%" stop-color="#0284C7" stop-opacity="0.48"/>
+    </linearGradient>
+
+    <!-- 第 4 层：冰海蓝宝石液态玻璃交叠折翼 -->
+    <linearGradient id="leftGlassWing" x1="88" y1="176" x2="278" y2="396" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7DD3FC" stop-opacity="0.94"/>
+      <stop offset="48%" stop-color="#38BDF8" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#0284C7" stop-opacity="0.94"/>
+    </linearGradient>
+
+    <linearGradient id="rightGlassWing" x1="424" y1="176" x2="234" y2="396" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#93C5FD" stop-opacity="0.94"/>
+      <stop offset="48%" stop-color="#38BDF8" stop-opacity="0.91"/>
+      <stop offset="100%" stop-color="#0369A1" stop-opacity="0.94"/>
+    </linearGradient>
+
+    <linearGradient id="frontPrismFlap" x1="256" y1="266" x2="256" y2="408" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E0F2FE" stop-opacity="0.97"/>
+      <stop offset="36%" stop-color="#7DD3FC" stop-opacity="0.94"/>
+      <stop offset="100%" stop-color="#0EA5E9" stop-opacity="0.95"/>
+    </linearGradient>
+
+    <linearGradient id="pocketBevel" x1="88" y1="180" x2="424" y2="404" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.95"/>
+      <stop offset="55%" stop-color="#BAE6FD" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.65"/>
+    </linearGradient>
+
+    <!-- 第 5 层：暖珊瑚切面水晶棱镜印章（objectBoundingBox 精准着色） -->
+    <linearGradient id="coralGem" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FED7AA"/>
+      <stop offset="28%" stop-color="#FB923C"/>
+      <stop offset="72%" stop-color="#F97316"/>
+      <stop offset="100%" stop-color="#C2410C"/>
+    </linearGradient>
+
+    <filter id="silkBlur" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
+
+    <filter id="envElevation" x="48" y="84" width="416" height="368" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="20" stdDeviation="16" flood-color="#0369A1" flood-opacity="0.24"/>
+      <feDropShadow dx="0" dy="5" stdDeviation="6" flood-color="#082F49" flood-opacity="0.12"/>
+    </filter>
+
+    <filter id="cardShadow" x="108" y="84" width="296" height="256" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#082F49" flood-opacity="0.26"/>
+    </filter>
+
+    <filter id="gemShadow" x="192" y="218" width="128" height="132" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#9A3412" flood-opacity="0.34"/>
+    </filter>
+  </defs>
+
+  <!-- 1. 极昼冰晶底座 -->
+  <g clip-path="url(#tileClip)">
+    <rect x="24" y="24" width="464" height="464" rx="112" fill="url(#tileBase)"/>
+    <circle cx="412" cy="96" r="185" fill="url(#coralAura)"/>
+    <circle cx="116" cy="424" r="230" fill="url(#iceAura)"/>
+    <path filter="url(#silkBlur)" fill="url(#silkRibbon)" d="M-12,118 C118,96 212,232 356,228 C436,226 478,176 528,196 L528,318 C444,286 356,342 238,312 C122,282 54,192 -12,204 Z"/>
+    <path d="M18,172 C148,150 262,254 494,212" stroke="#FFFFFF" stroke-opacity="0.88" stroke-width="2.5"/>
+  </g>
+  <rect x="25" y="25" width="462" height="462" rx="111" stroke="url(#tileOuterRim)" stroke-width="2.2"/>
+  <rect x="28.5" y="28.5" width="455" height="455" rx="108" stroke="url(#tileInnerBevel)" stroke-width="3"/>
+
+  <!-- 2. 悬浮冰晶蓝宝石信封与升起信笺 -->
+  <g filter="url(#envElevation)">
+    <!-- 后层蓝宝石内腔 -->
+    <rect x="88" y="168" width="336" height="236" rx="42" fill="url(#vaultDeep)"/>
+
+    <!-- 从敞口自然升起的纯白水晶信笺（无横线遮挡） -->
+    <g filter="url(#cardShadow)">
+      <rect x="134" y="106" width="244" height="204" rx="30" fill="url(#crystalCard)"/>
+      <rect x="135.5" y="107.5" width="241" height="201" rx="28.5" stroke="#FFFFFF" stroke-width="3"/>
+      <!-- 信笺内的验证码高光胶囊与冰晶文本条 -->
+      <rect x="168" y="140" width="56" height="14" rx="7" fill="url(#cardCoralTag)"/>
+      <rect x="236" y="140" width="108" height="14" rx="7" fill="url(#cardSkyLine)"/>
+      <rect x="168" y="168" width="144" height="11" rx="5.5" fill="#BAE6FD"/>
+    </g>
+
+    <!-- 前层冰海蓝宝石玻璃折翼（裁剪于信封圆角，顶部呈真实 V 形敞口） -->
+    <g clip-path="url(#envBodyClip)">
+      <path d="M88 176 L276 304 L88 404 Z" fill="url(#leftGlassWing)"/>
+      <path d="M424 176 L236 304 L424 404 Z" fill="url(#rightGlassWing)"/>
+      <!-- V 形敞口光学高光棱 -->
+      <path d="M90 177 L256 290 L422 177" stroke="#FFFFFF" stroke-opacity="0.92" stroke-width="3" stroke-linejoin="round"/>
+
+      <!-- 底部中心折射主折面 -->
+      <path d="M88 406 L230 284 Q256 262 282 284 L424 406 Z" fill="url(#frontPrismFlap)"/>
+      <path d="M96 401 L232 285 Q256 265 280 285 L416 401" stroke="#FFFFFF" stroke-opacity="0.94" stroke-width="3" stroke-linecap="round"/>
+
+      <!-- 仅沿左右与底部的玻璃包边高光（不横穿顶部信笺！） -->
+      <path d="M89.5 178 L89.5 362 A40.5 40.5 0 0 0 130 402.5 L382 402.5 A40.5 40.5 0 0 0 422.5 362 L422.5 178" stroke="url(#pocketBevel)" stroke-width="3" stroke-linecap="round"/>
+    </g>
+  </g>
+
+  <!-- 3. 中央暖珊瑚切面水晶棱镜印章 -->
+  <g filter="url(#gemShadow)">
+    <g transform="translate(256 280) rotate(45)">
+      <rect x="-27" y="-27" width="54" height="54" rx="15" fill="url(#coralGem)"/>
+      <path d="M-26 -11 C-26 -19.5 -19.5 -26 -11 -26 L25 -26 L-26 25 Z" fill="#FFFFFF" fill-opacity="0.26"/>
+      <rect x="-25.5" y="-25.5" width="51" height="51" rx="13.5" stroke="#FFF7ED" stroke-opacity="0.95" stroke-width="2.6"/>
+    </g>
+    <!-- 中心四芒星折射白光 -->
+    <path d="M256 265 L259.6 276.4 L271 280 L259.6 283.6 L256 295 L252.4 283.6 L241 280 L252.4 276.4 Z" fill="#FFFFFF"/>
+  </g>
+</svg>

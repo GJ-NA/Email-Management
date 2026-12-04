@@ -4,7 +4,7 @@
 
         const CLOUDFLARE_GLOBAL_ACCOUNT_KEY = '__cloudflare_global_messages__';
         const CLOUDFLARE_GLOBAL_ACCOUNT_PREFIX = `${CLOUDFLARE_GLOBAL_ACCOUNT_KEY}:`;
-        const CLOUDFLARE_GLOBAL_PAGE_SIZE = 50;
+        const CLOUDFLARE_GLOBAL_PAGE_SIZE = 30;
         let currentCloudflareGlobalChannelId = null;
         let currentCloudflareGlobalChannelName = '';
 
@@ -724,14 +724,16 @@
                 const data = await fetchCloudflareGlobalMessagesPage(0);
 
                 if (data.success) {
-                    currentEmails = data.emails || [];
-                    hasMoreEmails = data.has_more === true;
-                    currentSkip = hasMoreEmails ? getCloudflareGlobalNextOffset(data, 0) : currentEmails.length;
+                    currentEmails = (data.emails || []).slice(0, CLOUDFLARE_GLOBAL_PAGE_SIZE);
+                    hasMoreEmails = false;
+                    currentSkip = currentEmails.length;
                     document.getElementById('emailCount').textContent = `(${currentEmails.length})`;
                     updateCloudflareGlobalMethodTag(data);
 
                     renderEmailList(currentEmails);
-                    scheduleEmailListLoadCheck(80);
+                    if (typeof maybeAutoOpenFirstDesktopEmail === 'function') {
+                        maybeAutoOpenFirstDesktopEmail();
+                    }
                 } else {
                     hasMoreEmails = false;
                     handleApiError(data, '加载 Cloudflare所有邮件失败');
@@ -936,8 +938,9 @@
                 const data = await response.json();
 
                 if (data.success) {
-                    currentEmails = data.emails;
+                    currentEmails = (data.emails || []).slice(0, CLOUDFLARE_GLOBAL_PAGE_SIZE);
                     currentMethod = 'cloudflare';
+                    hasMoreEmails = false;
 
                     const methodTag = document.getElementById('methodTag');
                     methodTag.textContent = data.method || 'Cloudflare';
@@ -945,9 +948,9 @@
                     methodTag.style.backgroundColor = '#f48120';
                     methodTag.style.color = 'white';
 
-                    document.getElementById('emailCount').textContent = `(${data.count})`;
+                    document.getElementById('emailCount').textContent = `(${currentEmails.length})`;
 
-                    renderEmailList(data.emails);
+                    renderEmailList(currentEmails);
                     if (typeof maybeAutoOpenFirstDesktopEmail === 'function') {
                         maybeAutoOpenFirstDesktopEmail();
                     }
