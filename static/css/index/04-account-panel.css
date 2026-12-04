@@ -3083,11 +3083,19 @@
             display: none !important;
         }
 
+        .account-toolbar-row--default {
+            position: relative !important;
+        }
+
+        .account-toolbar-row--default .account-filter-menu {
+            position: static !important;
+        }
+
         .account-toolbar-row--default .account-filter-popover {
-            left: auto !important;
+            left: 0 !important;
             right: 0 !important;
-            width: 268px !important;
-            max-width: calc(100vw - 24px);
+            width: auto !important;
+            max-width: calc(100vw - 24px) !important;
         }
 
         .account-filter-reset-btn {
@@ -3186,7 +3194,12 @@
             background: color-mix(in srgb, var(--skin-accent) 18%, transparent);
         }
 
+        .account-toolbar-row--selection {
+            position: relative !important;
+        }
+
         .account-toolbar-row--selection .account-batch-menu {
+            position: static !important;
             flex: 0 0 auto;
             width: auto !important;
         }
@@ -3208,10 +3221,10 @@
         }
 
         .account-toolbar-row--selection .account-batch-popover {
-            left: auto !important;
-            right: -28px !important;
-            width: 276px !important;
-            max-width: calc(100vw - 24px);
+            left: 0 !important;
+            right: 0 !important;
+            width: auto !important;
+            max-width: calc(100vw - 24px) !important;
         }
 
         .account-ctx-close {
