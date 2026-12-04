@@ -21,6 +21,10 @@
                 resources.observer.disconnect();
                 resources.observer = null;
             }
+            if (resources.resizeObserver) {
+                resources.resizeObserver.disconnect();
+                resources.resizeObserver = null;
+            }
         }
 
         function cleanupNormalDetailIframeResizeResources() {
@@ -2371,6 +2375,10 @@
                     </div>
                 </div>
             `;
+            const detailSheet = container?.closest('.email-detail-sheet');
+            if (detailSheet) {
+                detailSheet.scrollTop = 0;
+            }
 
             // 如果是 HTML 内容，设置 iframe 内容
             if (isHtml) {
@@ -2399,6 +2407,9 @@
                         <head>
                             <meta charset="UTF-8">
                             <style>
+                                html {
+                                    height: auto;
+                                }
                                 body {
                                     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
                                     font-size: 15px;
@@ -2407,6 +2418,8 @@
                                     margin: 0;
                                     padding: 0;
                                     background-color: #ffffff;
+                                    height: auto;
+                                    overflow-x: auto;
                                 }
                                 img {
                                     max-width: 100%;
@@ -2425,6 +2438,37 @@
             }
         }
 
+        function measureIframeContentHeight(iframe) {
+            if (!iframe || !iframe.contentDocument) {
+                return 0;
+            }
+            const doc = iframe.contentDocument;
+            const body = doc.body;
+            const html = doc.documentElement;
+            if (!body || !html) {
+                return 0;
+            }
+            const bodyHeight = Math.max(body.scrollHeight || 0, body.offsetHeight || 0);
+            let maxChildBottom = 0;
+            const children = body.children;
+            for (let i = 0; i < children.length; i += 1) {
+                const rect = children[i].getBoundingClientRect();
+                if (rect && Number.isFinite(rect.bottom)) {
+                    maxChildBottom = Math.max(maxChildBottom, rect.bottom);
+                }
+            }
+            const bodyStyle = doc.defaultView ? doc.defaultView.getComputedStyle(body) : null;
+            const paddingBottom = bodyStyle ? (parseFloat(bodyStyle.paddingBottom) || 0) : 0;
+            const marginBottom = bodyStyle ? (parseFloat(bodyStyle.marginBottom) || 0) : 0;
+            const measuredFromChildren = maxChildBottom > 0
+                ? Math.ceil(maxChildBottom + paddingBottom + marginBottom)
+                : 0;
+            const currentFrameHeight = iframe.clientHeight || 0;
+            const htmlScrollHeight = html.scrollHeight || 0;
+            const overflowedHtmlHeight = htmlScrollHeight > currentFrameHeight + 2 ? htmlScrollHeight : 0;
+            return Math.max(bodyHeight, measuredFromChildren, overflowedHtmlHeight);
+        }
+
         // 动态调整 iframe 高度
         function adjustIframeHeight(iframe) {
             cleanupNormalDetailIframeResizeResources();
@@ -2433,17 +2477,13 @@
                     if (!iframe.isConnected) {
                         return;
                     }
-                    if (iframe.contentDocument && iframe.contentDocument.body) {
-                        const body = iframe.contentDocument.body;
-                        const html = iframe.contentDocument.documentElement;
-                        const height = Math.max(
-                            body.scrollHeight,
-                            body.offsetHeight,
-                            html.clientHeight,
-                            html.scrollHeight,
-                            html.offsetHeight
-                        );
-                        iframe.style.height = Math.max(height + 100, 600) + 'px';
+                    const contentHeight = measureIframeContentHeight(iframe);
+                    if (contentHeight > 0) {
+                        const nextHeight = Math.max(contentHeight + 28, 360);
+                        const currentHeight = parseFloat(iframe.style.height) || 0;
+                        if (Math.abs(currentHeight - nextHeight) > 2) {
+                            iframe.style.height = nextHeight + 'px';
+                        }
                     }
                 };
 
@@ -2452,13 +2492,18 @@
                     normalDetailIframeResizeResources.timers.push(window.setTimeout(adjustHeight, delay));
                 });
 
-                if (iframe.contentDocument) {
+                if (iframe.contentDocument && iframe.contentDocument.body) {
                     normalDetailIframeResizeResources.observer = new MutationObserver(adjustHeight);
                     normalDetailIframeResizeResources.observer.observe(iframe.contentDocument.body, {
                         childList: true,
                         subtree: true,
                         attributes: true
                     });
+
+                    if (typeof ResizeObserver === 'function') {
+                        normalDetailIframeResizeResources.resizeObserver = new ResizeObserver(adjustHeight);
+                        normalDetailIframeResizeResources.resizeObserver.observe(iframe.contentDocument.body);
+                    }
 
                     const images = iframe.contentDocument.querySelectorAll('img');
                     images.forEach(img => {
@@ -2672,17 +2717,13 @@
                     if (!iframe.isConnected) {
                         return;
                     }
-                    if (iframe.contentDocument && iframe.contentDocument.body) {
-                        const body = iframe.contentDocument.body;
-                        const html = iframe.contentDocument.documentElement;
-                        const height = Math.max(
-                            body.scrollHeight,
-                            body.offsetHeight,
-                            html.clientHeight,
-                            html.scrollHeight,
-                            html.offsetHeight
-                        );
-                        iframe.style.height = (height + 100) + 'px';
+                    const contentHeight = measureIframeContentHeight(iframe);
+                    if (contentHeight > 0) {
+                        const nextHeight = Math.max(contentHeight + 36, 400);
+                        const currentHeight = parseFloat(iframe.style.height) || 0;
+                        if (Math.abs(currentHeight - nextHeight) > 2) {
+                            iframe.style.height = nextHeight + 'px';
+                        }
                     }
                 };
 
@@ -2691,13 +2732,18 @@
                     fullscreenIframeResizeResources.timers.push(window.setTimeout(adjustHeight, delay));
                 });
 
-                if (iframe.contentDocument) {
+                if (iframe.contentDocument && iframe.contentDocument.body) {
                     fullscreenIframeResizeResources.observer = new MutationObserver(adjustHeight);
                     fullscreenIframeResizeResources.observer.observe(iframe.contentDocument.body, {
                         childList: true,
                         subtree: true,
                         attributes: true
                     });
+
+                    if (typeof ResizeObserver === 'function') {
+                        fullscreenIframeResizeResources.resizeObserver = new ResizeObserver(adjustHeight);
+                        fullscreenIframeResizeResources.resizeObserver.observe(iframe.contentDocument.body);
+                    }
 
                     const images = iframe.contentDocument.querySelectorAll('img');
                     images.forEach(img => {

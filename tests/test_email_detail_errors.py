@@ -1,5 +1,6 @@
 import importlib
 import os
+from pathlib import Path
 import sys
 import tempfile
 import unittest
@@ -334,6 +335,21 @@ class EmailDetailErrorTests(unittest.TestCase):
         self.assertTrue(result['error'].get('retryable'))
         self.assertEqual(once_mock.call_count, 2)
         sleep_mock.assert_called_once()
+
+    def test_email_detail_reader_allows_vertical_scrolling_without_iframe_growth_loop(self):
+        repo_root = Path(__file__).resolve().parents[1]
+        css_text = (repo_root / 'static' / 'css' / 'index' / '05-email-content.css').read_text(encoding='utf-8')
+        js_text = (repo_root / 'static' / 'js' / 'index' / '05-emails.js').read_text(encoding='utf-8')
+
+        sheet_start = css_text.index('.email-detail-sheet {')
+        sheet_block = css_text[sheet_start:css_text.index('}', sheet_start)]
+        self.assertIn('overflow-y: auto;', sheet_block)
+        self.assertNotIn('overflow: hidden;', sheet_block)
+        self.assertIn('min-height: 0;', sheet_block)
+
+        self.assertIn('function measureIframeContentHeight(iframe)', js_text)
+        self.assertIn('detailSheet.scrollTop = 0;', js_text)
+        self.assertNotIn('html.clientHeight,\n', js_text)
 
 
 if __name__ == '__main__':

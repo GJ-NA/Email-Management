@@ -927,14 +927,14 @@
 
         /* 4. 水滴验证码透镜岛 + 5. 高透磨砂玻璃阅读信纸 */
         .email-detail-panel {
-            flex: 1 1 auto;
+            flex: 1 1 0;
             min-width: 0;
             min-height: 300px;
             display: flex;
             flex-direction: column;
             gap: 11px;
             background: transparent;
-            overflow: visible;
+            overflow: hidden;
         }
 
         .email-otp-banner-slot[hidden] {
@@ -1011,11 +1011,11 @@
             background: var(--lg-cta-bg-hover);
         }
 
-        /* 清透磨砂玻璃信纸壳（承载右上动作胶囊 + 信件正文） */
+        /* 清透磨砂玻璃信纸壳（承载右上动作胶囊 + 信件正文，内部独立纵向滚动） */
         .email-detail-sheet {
             position: relative;
-            flex: 1 1 auto;
-            min-height: 280px;
+            flex: 1 1 0;
+            min-height: 0;
             border-radius: 20px;
             background: var(--lg-letter-bg);
             -webkit-backdrop-filter: blur(24px) saturate(180%);
@@ -1027,7 +1027,10 @@
                 0 8px 24px -8px rgba(15, 23, 42, 0.04);
             display: flex;
             flex-direction: column;
-            overflow: hidden;
+            overflow-y: auto;
+            overflow-x: hidden;
+            -webkit-overflow-scrolling: touch;
+            overscroll-behavior: contain;
         }
 
         :root[data-theme="dark"] .email-detail-sheet {
@@ -1155,21 +1158,20 @@
         }
 
         #emailDetail {
-            flex: 1 1 auto;
-            min-height: 0;
+            flex: 1 0 auto;
+            min-height: 100%;
             display: flex;
             flex-direction: column;
         }
 
         .email-detail-container {
-            flex: 1 1 auto;
-            min-height: 0;
+            flex: 1 0 auto;
             display: flex;
             flex-direction: column;
         }
 
         .email-detail-paper {
-            flex: 1 1 auto;
+            flex: 1 0 auto;
             padding: 24px 28px 28px;
             display: flex;
             flex-direction: column;
@@ -1239,7 +1241,7 @@
         }
 
         .email-detail-body {
-            flex: 1 1 auto;
+            flex: 1 0 auto;
             min-height: 0;
         }
 
