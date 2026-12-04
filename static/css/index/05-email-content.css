@@ -304,6 +304,7 @@
         .email-item.active {
             background: var(--skin-surface-active);
             border-color: var(--skin-accent-border);
+            box-shadow: inset 2.5px 0 0 var(--skin-accent);
         }
 
         .email-item.newly-synced {
@@ -743,8 +744,8 @@
         #emailBodyFrame {
             width: 100%;
             min-height: 360px;
-            border: none;
-            border-radius: 8px;
+            border: 1px solid var(--skin-border);
+            border-radius: 10px;
             background: #ffffff;
             display: block;
         }
@@ -1009,9 +1010,9 @@
         }
 
         .empty-state-icon-svg {
-            width: 56px;
-            height: 56px;
-            border-radius: 16px;
+            width: 52px;
+            height: 52px;
+            border-radius: 14px;
             background: var(--skin-surface-soft);
             border: 1px solid var(--skin-border);
             color: var(--skin-text-soft);
@@ -1019,6 +1020,24 @@
             align-items: center;
             justify-content: center;
             margin-bottom: 4px;
+        }
+
+        .empty-state-icon-svg--warning {
+            background: var(--skin-warning-soft);
+            border-color: color-mix(in srgb, var(--skin-warning) 30%, transparent);
+            color: var(--skin-warning);
+        }
+
+        .empty-state-icon-svg--danger {
+            background: var(--skin-danger-soft);
+            border-color: color-mix(in srgb, var(--skin-danger) 30%, transparent);
+            color: var(--skin-danger);
+        }
+
+        .empty-state-icon-svg--accent {
+            background: var(--skin-accent-soft);
+            border-color: var(--skin-accent-border);
+            color: var(--skin-accent);
         }
 
         .empty-state-title {

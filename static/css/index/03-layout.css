@@ -213,11 +213,20 @@
 
         .group-item.active {
             background-color: var(--skin-surface-active);
+            box-shadow: inset 2.5px 0 0 var(--skin-accent);
         }
 
         .group-item.active .group-name {
             color: var(--skin-accent);
             font-weight: 600;
+        }
+
+        .group-temp-icon {
+            display: inline-block;
+            vertical-align: -1.5px;
+            margin-left: 5px;
+            color: var(--skin-warning);
+            flex-shrink: 0;
         }
 
         .group-row-1 {

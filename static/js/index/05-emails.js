@@ -1784,9 +1784,9 @@
                     }
                     container.innerHTML = `
                         <div class="empty-state">
-                            <div class="empty-state-icon">⚠️</div>
+                            ${renderEmptyStateVectorIcon('⚠️')}
                             <div class="empty-state-text"></div>
-                            ${hasProtocolDetails ? '<div class="empty-state-actions" style="margin-top:12px;"><a href="javascript:void(0)" class="email-detail-error-link" style="color:#409eff;text-decoration:underline;">点击查看详情</a></div>' : ''}
+                            ${hasProtocolDetails ? '<div class="empty-state-actions" style="margin-top:12px;"><button type="button" class="empty-state-refresh-btn email-detail-error-link">查看技术详情</button></div>' : ''}
                         </div>
                     `;
                     const errorText = container.querySelector('.empty-state-text');
@@ -1807,12 +1807,7 @@
                 const errorMessage = isTimeoutAbortError(error)
                     ? '加载邮件详情超时，请重试'
                     : '网络错误，请重试';
-                container.innerHTML = `
-                    <div class="empty-state">
-                        <div class="empty-state-icon">⚠️</div>
-                        <div class="empty-state-text">${errorMessage}</div>
-                    </div>
-                `;
+                container.innerHTML = renderEmptyStateMarkup('⚠️', errorMessage);
             }
         }
 

@@ -16,48 +16,47 @@
     </script>
     <style>
         :root {
-            --bg: #f6f7f9;
+            color-scheme: light;
+            --bg: #f4f6fa;
             --card: #ffffff;
-            --border: #e6e8ee;
-            --text: #111827;
-            --muted: #6b7280;
+            --border: #e2e8f0;
+            --text: #0f172a;
+            --muted: #64748b;
             --input-bg: #ffffff;
             --accent: #2563eb;
             --accent-hover: #1d4ed8;
-            --primary: #111827;
-            --primary-hover: #1f2937;
+            --primary: #2563eb;
+            --primary-hover: #1d4ed8;
             --primary-text: #ffffff;
-            --ring: rgba(37, 99, 235, 0.16);
-            --shadow: 0 20px 50px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04);
+            --ring: rgba(37, 99, 235, 0.2);
+            --shadow: 0 12px 32px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
             --danger-bg: #fef2f2;
             --danger-border: #fecaca;
-            --danger-text: #b91c1c;
+            --danger-text: #dc2626;
         }
         :root[data-theme="dark"] {
-            --bg: #0c0d10;
-            --card: #14151a;
-            --border: #242630;
-            --text: #f3f4f6;
-            --muted: #9ca3af;
-            --input-bg: #101115;
+            color-scheme: dark;
+            --bg: #090b10;
+            --card: #11141d;
+            --border: #222838;
+            --text: #f8fafc;
+            --muted: #94a3b8;
+            --input-bg: #0d1017;
             --accent: #3b82f6;
             --accent-hover: #2563eb;
-            --primary: #f3f4f6;
-            --primary-hover: #e5e7eb;
-            --primary-text: #0c0d10;
-            --ring: rgba(59, 130, 246, 0.25);
-            --shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
-            --danger-bg: rgba(239, 68, 68, 0.12);
-            --danger-border: rgba(239, 68, 68, 0.3);
-            --danger-text: #fca5a5;
+            --primary: #2563eb;
+            --primary-hover: #1d4ed8;
+            --primary-text: #ffffff;
+            --ring: rgba(96, 165, 250, 0.28);
+            --shadow: 0 20px 52px rgba(0, 0, 0, 0.55);
+            --danger-bg: rgba(239, 68, 68, 0.14);
+            --danger-border: rgba(239, 68, 68, 0.34);
+            --danger-text: #f87171;
         }
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Roboto, sans-serif;
-            background:
-                radial-gradient(900px 420px at 15% -10%, rgba(37, 99, 235, 0.08), transparent 60%),
-                radial-gradient(700px 380px at 88% 110%, rgba(99, 102, 241, 0.07), transparent 60%),
-                var(--bg);
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Roboto, sans-serif;
+            background: var(--bg);
             color: var(--text);
             line-height: 1.5;
             min-height: 100vh;
@@ -70,27 +69,26 @@
         .login-container {
             background: var(--card);
             border: 1px solid var(--border);
-            border-radius: 16px;
+            border-radius: 14px;
             box-shadow: var(--shadow);
-            padding: 40px 36px;
-            width: 396px;
+            padding: 36px 34px;
+            width: 392px;
             max-width: 100%;
         }
         .login-header {
             text-align: center;
-            margin-bottom: 28px;
+            margin-bottom: 26px;
         }
         .login-logo {
-            width: 48px;
-            height: 48px;
+            width: 46px;
+            height: 46px;
             margin: 0 auto 14px;
-            border-radius: 12px;
-            background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
+            border-radius: 11px;
+            background: var(--accent);
             color: #ffffff;
             display: flex;
             align-items: center;
             justify-content: center;
-            box-shadow: 0 8px 20px rgba(37, 99, 235, 0.28);
         }
         .login-logo svg { width: 24px; height: 24px; }
         .login-title {
@@ -125,10 +123,55 @@
             transition: border-color 0.15s, box-shadow 0.15s;
         }
         .form-input--password { padding-right: 42px; }
+        .form-input--select {
+            padding: 0 12px 0 14px;
+            line-height: 40px;
+            cursor: pointer;
+        }
+        .form-input--select option {
+            background: var(--card);
+            color: var(--text);
+        }
         .form-input:focus {
             outline: none;
             border-color: var(--accent);
             box-shadow: 0 0 0 3px var(--ring);
+        }
+        .login-theme-btn {
+            position: fixed;
+            top: 18px;
+            right: 18px;
+            width: 36px;
+            height: 36px;
+            border-radius: 10px;
+            border: 1px solid var(--border);
+            background: var(--card);
+            color: var(--muted);
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            transition: border-color 0.15s, color 0.15s, background-color 0.15s;
+        }
+        .login-theme-btn:hover {
+            color: var(--text);
+            border-color: var(--accent);
+        }
+        .login-theme-btn:focus-visible,
+        .toggle-pw-btn:focus-visible,
+        .login-btn:focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 2px;
+        }
+        .theme-icon-sun { display: none; }
+        .theme-icon-moon { display: block; }
+        :root[data-theme="dark"] .theme-icon-sun { display: block; }
+        :root[data-theme="dark"] .theme-icon-moon { display: none; }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                transition-duration: 0.01ms !important;
+                animation-duration: 0.01ms !important;
+            }
         }
         .toggle-pw-btn {
             position: absolute;
@@ -177,6 +220,18 @@
     </style>
 </head>
 <body>
+    <button type="button" class="login-theme-btn" id="themeToggleBtn" onclick="toggleLoginTheme()" title="切换深浅主题" aria-label="切换深浅主题">
+        <svg class="theme-icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2"></path><path d="M12 20v2"></path>
+            <path d="m4.93 4.93 1.41 1.41"></path><path d="m17.66 17.66 1.41 1.41"></path>
+            <path d="M2 12h2"></path><path d="M20 12h2"></path>
+            <path d="m6.34 17.66-1.41 1.41"></path><path d="m19.07 4.93-1.41 1.41"></path>
+        </svg>
+        <svg class="theme-icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+        </svg>
+    </button>
     <div class="login-container">
         <div class="login-header">
             <div class="login-logo">
@@ -206,7 +261,7 @@
             </div>
             <div class="form-group">
                 <label class="form-label" for="sessionDuration">登录有效期</label>
-                <select class="form-input" id="sessionDuration">
+                <select class="form-input form-input--select" id="sessionDuration">
                     <option value="7">7 天</option>
                     <option value="30" selected>30 天</option>
                     <option value="90">90 天</option>
@@ -222,6 +277,15 @@
         const LOGIN_DURATION_STORAGE_KEY = 'outlook_login_duration_days';
         const LOGIN_DURATION_OPTIONS = ['7', '30', '90', '180', 'permanent'];
         const DEFAULT_LOGIN_DURATION = '30';
+
+        function toggleLoginTheme() {
+            const current = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+            const next = current === 'dark' ? 'light' : 'dark';
+            document.documentElement.setAttribute('data-theme', next);
+            try {
+                window.localStorage.setItem('theme', next);
+            } catch (error) {}
+        }
 
         function togglePasswordVisibility() {
             const input = document.getElementById('password');

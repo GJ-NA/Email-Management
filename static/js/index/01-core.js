@@ -1691,6 +1691,40 @@
             return /^#[0-9a-f]{6}$/i.test(candidate) ? candidate : fallback;
         }
 
+        function renderEmptyStateVectorIcon(icon) {
+            const key = String(icon || '').trim();
+            const map = {
+                '⚠️': {
+                    tone: 'warning',
+                    svg: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>'
+                },
+                '❌': {
+                    tone: 'danger',
+                    svg: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line></svg>'
+                },
+                '📭': {
+                    tone: 'neutral',
+                    svg: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"></polyline><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"></path></svg>'
+                },
+                '📁': {
+                    tone: 'neutral',
+                    svg: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"></path></svg>'
+                },
+                '⚡': {
+                    tone: 'accent',
+                    svg: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>'
+                }
+            };
+            const matched = map[key];
+            if (matched) {
+                return `<div class="empty-state-icon-svg empty-state-icon-svg--${matched.tone}" aria-hidden="true">${matched.svg}</div>`;
+            }
+            if (key.startsWith('<svg')) {
+                return `<div class="empty-state-icon-svg" aria-hidden="true">${key}</div>`;
+            }
+            return `<div class="empty-state-icon-svg" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"></rect><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path></svg></div>`;
+        }
+
         function renderEmptyStateMarkup(icon, text, options = {}) {
             const {
                 allowHtml = false,
@@ -1704,7 +1738,7 @@
 
             return `
                 <div class="empty-state">
-                    <div class="empty-state-icon">${icon}</div>
+                    ${renderEmptyStateVectorIcon(icon)}
                     <div class="empty-state-text">${content}</div>
                     ${hasAction ? `
                         <button

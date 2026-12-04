@@ -1,17 +1,18 @@
         :root {
-            --skin-app-bg: #f6f7f9;
+            /* ui-ux-pro-max: Flat Swiss High-Density Workbench (Light) */
+            --skin-app-bg: #f4f6fa;
             --skin-surface: #ffffff;
-            --skin-surface-muted: #f8f9fb;
-            --skin-surface-soft: #f1f3f7;
-            --skin-surface-hover: #eef1f6;
-            --skin-surface-active: #eef2ff;
-            --skin-border: #e6e8ee;
-            --skin-border-strong: #d1d5df;
-            --skin-text: #111827;
-            --skin-text-muted: #4b5563;
-            --skin-text-soft: #6b7280;
-            --skin-primary: #111827;
-            --skin-primary-hover: #1f2937;
+            --skin-surface-muted: #f8fafc;
+            --skin-surface-soft: #f1f5f9;
+            --skin-surface-hover: #eef2f7;
+            --skin-surface-active: #eff6ff;
+            --skin-border: #e2e8f0;
+            --skin-border-strong: #cbd5e1;
+            --skin-text: #0f172a;
+            --skin-text-muted: #475569;
+            --skin-text-soft: #64748b;
+            --skin-primary: #0f172a;
+            --skin-primary-hover: #1e293b;
             --skin-primary-text: #ffffff;
             --skin-accent: #2563eb;
             --skin-accent-hover: #1d4ed8;
@@ -23,46 +24,56 @@
             --skin-warning-soft: #fffbeb;
             --skin-danger: #dc2626;
             --skin-danger-soft: #fef2f2;
-            --skin-shadow: rgba(15, 23, 42, 0.08);
-            --skin-shadow-lg: rgba(15, 23, 42, 0.16);
-            --skin-overlay: rgba(15, 23, 42, 0.42);
-            --skin-ring: rgba(37, 99, 235, 0.18);
+            --skin-shadow: rgba(15, 23, 42, 0.06);
+            --skin-shadow-lg: rgba(15, 23, 42, 0.14);
+            --skin-overlay: rgba(15, 23, 42, 0.45);
+            --skin-ring: rgba(37, 99, 235, 0.2);
             --navbar-height: 52px;
             --radius-sm: 6px;
             --radius-md: 10px;
             --radius-lg: 14px;
+            --space-xs: 2px;
+            --space-sm: 4px;
+            --space-md: 8px;
+            --space-lg: 12px;
+            --space-xl: 16px;
+            --space-2xl: 24px;
+            --dur-fast: 140ms;
+            --dur-base: 180ms;
+            --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
         }
 
         :root[data-theme="dark"],
         html[data-theme="dark"] {
-            --skin-app-bg: #0c0d10;
-            --skin-surface: #14151a;
-            --skin-surface-muted: #101115;
-            --skin-surface-soft: #1c1e26;
-            --skin-surface-hover: #21242e;
+            /* ui-ux-pro-max: Calibrated High-Contrast Slate Workbench (Dark, >=4.5:1 AA) */
+            --skin-app-bg: #090b10;
+            --skin-surface: #11141d;
+            --skin-surface-muted: #0d1017;
+            --skin-surface-soft: #181c28;
+            --skin-surface-hover: #1e2433;
             --skin-surface-active: rgba(59, 130, 246, 0.16);
-            --skin-border: #242630;
-            --skin-border-strong: #343746;
-            --skin-text: #f3f4f6;
-            --skin-text-muted: #a1a1aa;
-            --skin-text-soft: #71717a;
-            --skin-primary: #f3f4f6;
-            --skin-primary-hover: #e5e7eb;
-            --skin-primary-text: #0c0d10;
+            --skin-border: #222838;
+            --skin-border-strong: #333c52;
+            --skin-text: #f8fafc;
+            --skin-text-muted: #a6b2c6;
+            --skin-text-soft: #8592a8;
+            --skin-primary: #f8fafc;
+            --skin-primary-hover: #e2e8f0;
+            --skin-primary-text: #090b10;
             --skin-accent: #60a5fa;
             --skin-accent-hover: #3b82f6;
-            --skin-accent-soft: rgba(59, 130, 246, 0.14);
-            --skin-accent-border: rgba(96, 165, 250, 0.35);
+            --skin-accent-soft: rgba(59, 130, 246, 0.15);
+            --skin-accent-border: rgba(96, 165, 250, 0.36);
             --skin-success: #34d399;
-            --skin-success-soft: rgba(16, 185, 129, 0.14);
+            --skin-success-soft: rgba(16, 185, 129, 0.15);
             --skin-warning: #fbbf24;
-            --skin-warning-soft: rgba(245, 158, 11, 0.14);
+            --skin-warning-soft: rgba(245, 158, 11, 0.15);
             --skin-danger: #f87171;
-            --skin-danger-soft: rgba(239, 68, 68, 0.14);
-            --skin-shadow: rgba(0, 0, 0, 0.45);
+            --skin-danger-soft: rgba(239, 68, 68, 0.15);
+            --skin-shadow: rgba(0, 0, 0, 0.42);
             --skin-shadow-lg: rgba(0, 0, 0, 0.65);
-            --skin-overlay: rgba(0, 0, 0, 0.72);
-            --skin-ring: rgba(96, 165, 250, 0.25);
+            --skin-overlay: rgba(2, 6, 23, 0.72);
+            --skin-ring: rgba(96, 165, 250, 0.28);
         }
 
         html {
@@ -83,7 +94,8 @@
 
         body {
             height: 100%;
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            font-feature-settings: "cv02", "cv03", "cv04", "cv11";
             background-color: var(--skin-app-bg);
             color: var(--skin-text);
             font-size: 13.5px;
@@ -95,6 +107,40 @@
 
         button, input, select, textarea {
             font-family: inherit;
+        }
+
+        button:not(:disabled),
+        [role="button"]:not([aria-disabled="true"]),
+        select:not(:disabled) {
+            cursor: pointer;
+        }
+
+        /* Priority 1 Accessibility: visible keyboard focus rings everywhere */
+        button:focus-visible,
+        a:focus-visible,
+        input:focus-visible,
+        select:focus-visible,
+        textarea:focus-visible,
+        [tabindex]:focus-visible {
+            outline: 2px solid var(--skin-accent);
+            outline-offset: 2px;
+        }
+
+        .search-input:focus-visible,
+        .email-list-search-input:focus-visible,
+        .command-palette__input:focus-visible {
+            outline: none;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            *,
+            *::before,
+            *::after {
+                animation-duration: 0.01ms !important;
+                animation-iteration-count: 1 !important;
+                transition-duration: 0.01ms !important;
+                scroll-behavior: auto !important;
+            }
         }
 
         ::selection {

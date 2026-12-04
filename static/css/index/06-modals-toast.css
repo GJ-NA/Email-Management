@@ -2878,3 +2878,142 @@
         :root[data-theme="dark"] .settings-note {
             color: var(--skin-text-muted);
         }
+
+        /* ==================== ui-ux-pro-max: 弹窗、错误详情与 Toast 统一扁平质感 ==================== */
+        .modal {
+            backdrop-filter: blur(4px);
+        }
+
+        .modal-content {
+            border: 1px solid var(--skin-border-strong);
+            border-radius: 14px;
+            box-shadow: 0 20px 56px var(--skin-shadow-lg);
+        }
+
+        .modal-header {
+            padding: 16px 22px;
+            z-index: 2;
+        }
+
+        .modal-header h3 {
+            font-size: 16px;
+            font-weight: 650;
+            letter-spacing: -0.015em;
+        }
+
+        .modal-title-with-icon {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .modal-header--danger {
+            background-color: var(--skin-danger-soft);
+            border-bottom-color: color-mix(in srgb, var(--skin-danger) 28%, transparent);
+        }
+
+        .modal-header--danger h3 {
+            color: var(--skin-danger);
+        }
+
+        .error-detail-modal-content {
+            width: 680px;
+            max-width: 92vw;
+        }
+
+        .error-detail-modal-body {
+            padding-top: 18px;
+        }
+
+        .error-detail-section {
+            margin-top: 18px;
+        }
+
+        .error-detail-section-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            margin-bottom: 8px;
+        }
+
+        .error-detail-section-actions {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .error-detail-section-label {
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--skin-text);
+            margin-bottom: 6px;
+        }
+
+        .error-detail-section-header .error-detail-section-label {
+            margin-bottom: 0;
+        }
+
+        .error-detail-section-label--danger {
+            color: var(--skin-danger);
+        }
+
+        .error-card {
+            background-color: var(--skin-surface-muted);
+            border-color: var(--skin-border);
+        }
+
+        .error-card-title {
+            color: var(--skin-danger);
+        }
+
+        .error-message-box {
+            background-color: var(--skin-surface-muted);
+            border-color: var(--skin-border);
+            color: var(--skin-text);
+            border-radius: 8px;
+        }
+
+        .error-message-box--highlight {
+            background-color: var(--skin-danger-soft);
+            border-color: color-mix(in srgb, var(--skin-danger) 35%, transparent);
+            color: var(--skin-text);
+            font-weight: 500;
+        }
+
+        .error-detail-trace-box {
+            height: 160px;
+            padding: 0;
+        }
+
+        .error-detail-trace-pre {
+            margin: 0;
+            padding: 12px;
+            white-space: pre-wrap;
+            word-break: break-all;
+            font-size: 12px;
+            color: var(--skin-text-muted);
+        }
+
+        .error-detail-meta-strip {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 16px;
+            font-size: 12.5px;
+            color: var(--skin-text-muted);
+            font-variant-numeric: tabular-nums;
+        }
+
+        .solution-list li {
+            color: var(--skin-text-muted);
+        }
+
+        .solution-list li::before {
+            color: var(--skin-success);
+        }
+
+        .toast {
+            border: 1px solid var(--skin-border-strong);
+            font-size: 13px;
+            font-weight: 500;
+        }

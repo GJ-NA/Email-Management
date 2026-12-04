@@ -828,18 +828,8 @@
                     if (currentAccount === email) {
                         currentEmails = [];
                         document.getElementById('emailCount').textContent = '(0)';
-                        document.getElementById('emailList').innerHTML = `
-                            <div class="empty-state">
-                                <div class="empty-state-icon">📭</div>
-                                <div class="empty-state-text">收件箱为空</div>
-                            </div>
-                        `;
-                        document.getElementById('emailDetail').innerHTML = `
-                            <div class="empty-state">
-                                <div class="empty-state-icon">📄</div>
-                                <div class="empty-state-text">选择一封邮件查看详情</div>
-                            </div>
-                        `;
+                        document.getElementById('emailList').innerHTML = renderEmptyStateMarkup('📭', '收件箱为空');
+                        document.getElementById('emailDetail').innerHTML = renderEmptyStateMarkup('mail', '选择一封邮件查看详情');
                         document.getElementById('emailDetailToolbar').style.display = 'none';
                     }
                 } else {
@@ -972,19 +962,12 @@
                     renderEmailDetail(data.email);
                 } else {
                     handleApiError(data, '加载邮件详情失败');
-                    container.innerHTML = `
-                        <div class="empty-state">
-                            <div class="empty-state-icon">⚠️</div>
-                            <div class="empty-state-text">${escapeHtml(data.error && data.error.message ? data.error.message : (typeof data.error === 'string' ? data.error : '加载失败'))}</div>
-                        </div>
-                    `;
+                    container.innerHTML = renderEmptyStateMarkup(
+                        '⚠️',
+                        data.error && data.error.message ? data.error.message : (typeof data.error === 'string' ? data.error : '加载失败')
+                    );
                 }
             } catch (error) {
-                container.innerHTML = `
-                    <div class="empty-state">
-                        <div class="empty-state-icon">⚠️</div>
-                        <div class="empty-state-text">网络错误，请重试</div>
-                    </div>
-                `;
+                container.innerHTML = renderEmptyStateMarkup('⚠️', '网络错误，请重试');
             }
         }

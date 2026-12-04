@@ -590,38 +590,39 @@
     </div>
     <!-- Error 详情模态框 -->
     <div class="modal" id="errorDetailModal" onmousedown="if(event.target === this) hideErrorDetailModal()">
-        <div class="modal-content" style="width: 700px; max-width: 90vw;">
-            <div class="modal-header" style="background-color: #fef0f0; border-bottom-color: #dc3545;">
-                <h3 style="color: #dc3545;">❌ 错误详情</h3>
-                <button class="modal-close" onclick="hideErrorDetailModal()">&times;</button>
+        <div class="modal-content error-detail-modal-content">
+            <div class="modal-header modal-header--danger">
+                <h3 class="modal-title-with-icon">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="10"></circle>
+                        <line x1="12" y1="8" x2="12" y2="12"></line>
+                        <line x1="12" y1="16" x2="12.01" y2="16"></line>
+                    </svg>
+                    <span>错误详情</span>
+                </h3>
+                <button class="modal-close" onclick="hideErrorDetailModal()" aria-label="关闭">&times;</button>
             </div>
-            <div class="modal-body" style="padding-top: 16px;">
-                <div style="font-size: 14px; color: #dc3545; font-weight: 600; margin-bottom: 8px;">错误信息 (用户友好)</div>
-                <div class="error-message-box" id="errorModalUserMessage"
-                    style="background-color: #fff0f0; border: 1px solid #dc3545; color: #333; font-weight: 500;"></div>
+            <div class="modal-body error-detail-modal-body">
+                <div class="error-detail-section-label error-detail-section-label--danger">错误信息</div>
+                <div class="error-message-box error-message-box--highlight" id="errorModalUserMessage"></div>
 
-                <div style="margin-top: 20px;">
-                    <div style="font-size: 14px; color: #333; font-weight: 600; margin-bottom: 8px;">
-                        技术详情
-                        <button class="btn btn-sm btn-secondary" id="toggleTraceBtn" onclick="toggleStackTrace()"
-                            style="margin-left: 10px;">
-                            显示堆栈/细节
-                        </button>
-                        <button class="btn btn-sm btn-secondary" onclick="copyErrorDetails()" style="margin-left: 8px;">
-                            📋 复制全部
-                        </button>
+                <div class="error-detail-section">
+                    <div class="error-detail-section-header">
+                        <span class="error-detail-section-label">技术详情</span>
+                        <div class="error-detail-section-actions">
+                            <button class="btn btn-sm btn-secondary" id="toggleTraceBtn" onclick="toggleStackTrace()">显示堆栈/细节</button>
+                            <button class="btn btn-sm btn-secondary" onclick="copyErrorDetails()">复制全部</button>
+                        </div>
                     </div>
 
-                    <div class="error-message-box" id="errorModalDetailsContainer"
-                        style="height: 150px; display: none; padding: 0;">
-                        <pre id="errorModalDetails"
-                            style="margin: 0; padding: 12px; white-space: pre-wrap; word-break: break-all; font-size: 12px; color: #666;"></pre>
+                    <div class="error-message-box error-detail-trace-box" id="errorModalDetailsContainer" style="display: none;">
+                        <pre id="errorModalDetails" class="error-detail-trace-pre"></pre>
                     </div>
                 </div>
 
-                <div style="margin-top: 20px;">
-                    <div style="font-size: 14px; color: #333; font-weight: 600; margin-bottom: 8px;">错误代码/类型</div>
-                    <div style="display: flex; gap: 16px; font-size: 13px; color: #666;">
+                <div class="error-detail-section">
+                    <div class="error-detail-section-label">错误代码 / 类型</div>
+                    <div class="error-detail-meta-strip">
                         <div><strong>Code:</strong> <span id="errorModalCode"></span></div>
                         <div><strong>Type:</strong> <span id="errorModalType"></span></div>
                         <div><strong>Status:</strong> <span id="errorModalStatus"></span></div>

@@ -368,7 +368,7 @@
                         <div class="group-row-1">
                             ${hasChildren && !isTempGroup ? `<button type="button" class="group-toggle ${collapsed ? 'collapsed' : ''}" onclick="toggleGroupCollapsed(event, ${group.id})" title="${collapsed ? '展开' : '折叠'}">▾</button>` : '<span class="group-toggle-spacer"></span>'}
                             <div class="group-color" style="background-color: ${escapeHtml(sanitizeColor(group.color, '#666666'))}"></div>
-                            <span class="group-name" title="${escapeHtml(groupName)}">${escapeHtml(groupName)}${isTempGroup ? ' ⚡' : ''}</span>
+                            <span class="group-name" title="${escapeHtml(groupName)}">${escapeHtml(groupName)}${isTempGroup ? '<svg class="group-temp-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>' : ''}</span>
                             <span class="group-count">${count || 0}</span>${actionsMarkup}
                         </div>
                     </div>

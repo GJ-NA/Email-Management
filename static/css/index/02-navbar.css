@@ -28,13 +28,12 @@
             width: 28px;
             height: 28px;
             border-radius: 8px;
-            background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
+            background: var(--skin-accent);
             color: #ffffff;
             display: inline-flex;
             align-items: center;
             justify-content: center;
             flex-shrink: 0;
-            box-shadow: 0 2px 8px rgba(37, 99, 235, 0.25);
         }
 
         .navbar-brand-mark svg {
