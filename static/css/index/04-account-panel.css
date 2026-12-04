@@ -3389,46 +3389,95 @@
             border-color: var(--skin-accent-border) !important;
         }
 
-        /* 悬浮快捷操作改为右上角浮层，避免未悬浮时在卡片右侧占位留出大块空白 */
+        /* 悬浮快捷操作置于卡片最右侧 ⋯ 按钮正下方的纵向轨道，不遮挡标题行与状态徽章 */
         .account-item {
             position: relative !important;
         }
 
-        .account-menu-wrap {
-            width: 24px !important;
-            justify-content: flex-end !important;
+        .account-panel:not(.minimal-mode) .account-item:has(.account-hover-actions) {
+            min-height: 88px;
+        }
+
+        .account-panel:not(.minimal-mode) .account-menu-wrap {
+            width: 22px !important;
+            margin: -3px -2px -3px 0 !important;
+            align-self: stretch !important;
+            display: flex !important;
+            flex-direction: column !important;
+            align-items: center !important;
+            justify-content: flex-start !important;
+            gap: 2px !important;
+        }
+
+        .account-panel:not(.minimal-mode) .account-menu-trigger {
+            width: 22px !important;
+            height: 18px !important;
+            border-radius: 6px !important;
+            flex-shrink: 0 !important;
+        }
+
+        .account-panel:not(.minimal-mode) .account-menu-panel {
+            top: 22px !important;
+            right: 0 !important;
         }
 
         .account-hover-actions {
-            position: absolute !important;
-            right: 26px !important;
-            top: 50% !important;
-            transform: translateY(-50%) !important;
+            position: static !important;
+            transform: none !important;
             z-index: 4 !important;
-            padding: 2px 3px !important;
-            border-radius: 8px !important;
-            border: 1px solid var(--skin-border) !important;
-            background: var(--skin-surface) !important;
-            box-shadow: 0 4px 12px var(--skin-shadow) !important;
+            display: flex !important;
+            flex-direction: column !important;
+            align-items: center !important;
+            padding: 0 !important;
+            border: none !important;
+            background: transparent !important;
+            box-shadow: none !important;
             gap: 2px !important;
             opacity: 0 !important;
             pointer-events: none !important;
-            transition: opacity 0.12s ease !important;
+            transition: opacity 0.14s ease !important;
         }
 
-        .account-item:hover .account-hover-actions,
-        .account-item.menu-open .account-hover-actions {
+        .account-hover-btn {
+            width: 22px !important;
+            height: 18px !important;
+            border-radius: 6px !important;
+            padding: 0 !important;
+        }
+
+        .account-item:hover:not(.menu-open) .account-hover-actions,
+        .account-item:focus-within:not(.menu-open) .account-hover-actions {
             opacity: 1 !important;
             pointer-events: auto !important;
         }
 
-        .account-item.active:not(:hover):not(.menu-open) .account-hover-actions {
+        .account-item.active:not(:hover):not(:focus-within) .account-hover-actions,
+        .account-item.menu-open .account-hover-actions {
             opacity: 0 !important;
             pointer-events: none !important;
         }
 
-        .account-item:hover .account-hover-actions {
-            background: var(--skin-surface) !important;
+        /* 极简模式（单行卡片）保留紧凑横向悬停胶囊并使用高不透明磨砂底防止透字 */
+        .account-panel.minimal-mode .account-menu-wrap {
+            width: 24px !important;
+            justify-content: flex-end !important;
+        }
+
+        .account-panel.minimal-mode .account-hover-actions {
+            position: absolute !important;
+            right: 26px !important;
+            top: 50% !important;
+            transform: translateY(-50%) !important;
+            flex-direction: row !important;
+            padding: 2px 4px !important;
+            border-radius: 8px !important;
+            border: 1px solid var(--skin-border) !important;
+            background: rgba(248, 252, 255, 0.96) !important;
+            box-shadow: 0 4px 12px var(--skin-shadow) !important;
+        }
+
+        :root[data-theme="dark"] .account-panel.minimal-mode .account-hover-actions {
+            background: rgba(15, 23, 42, 0.96) !important;
         }
 
         /* ==================== ui-ux-pro-max: 账号卡片视觉层级与标签降噪 ==================== */

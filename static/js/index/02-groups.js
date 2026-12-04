@@ -2169,6 +2169,7 @@
                         ${renderAccountFooter(acc)}
                     </div>
                     <div class="account-menu-wrap">
+                        <button class="account-menu-trigger" type="button" data-account-menu-toggle="true" title="更多操作" aria-label="更多操作">⋯</button>
                         <div class="account-hover-actions">
                             <button class="account-hover-btn ${isPinned ? 'is-pinned' : ''}" type="button" data-account-action="togglePin" data-account-id="${acc.id}" data-account-pinned="${isPinned ? 'true' : 'false'}" title="${isPinned ? '取消置顶' : '置顶邮箱'}" aria-label="${isPinned ? '取消置顶' : '置顶邮箱'}">
                                 <svg width="13" height="13" viewBox="0 0 24 24" fill="${isPinned ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"></path><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"></path></svg>
@@ -2180,7 +2181,6 @@
                                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
                             </button>
                         </div>
-                        <button class="account-menu-trigger" type="button" data-account-menu-toggle="true" title="更多操作">⋯</button>
                         <div class="account-menu-panel">
                             <button class="account-action-btn" type="button" data-account-action="togglePin" data-account-id="${acc.id}" data-account-pinned="${isPinned ? 'true' : 'false'}">${isPinned ? '取消置顶' : '置顶邮箱'}</button>
                             <button class="account-action-btn" type="button" data-account-action="copy" data-account-email="${escapeHtml(acc.email)}">复制邮箱</button>
