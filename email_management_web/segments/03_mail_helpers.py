@@ -1467,46 +1467,152 @@ def get_emails_imap(account: str, client_id: str, refresh_token: str, folder: st
     )
 
 
+_IMAP_RECENT_DETAIL_CACHE: Dict[tuple, tuple[float, Dict[str, Any]]] = {}
+_IMAP_RECENT_DETAIL_CACHE_LOCK = threading.Lock()
+_IMAP_RECENT_DETAIL_CACHE_TTL_SECONDS = 180.0
+_IMAP_RECENT_DETAIL_CACHE_MAX_SIZE = 160
+IMAP_LIST_FULL_PREVIEW_COUNT = 3
+IMAP_LIST_FULL_FETCH_QUERY = '(FLAGS INTERNALDATE BODY.PEEK[])'
+IMAP_LIST_HEADER_FETCH_QUERY = '(FLAGS INTERNALDATE BODY.PEEK[HEADER.FIELDS (SUBJECT FROM TO DATE)])'
+
+
+def _build_imap_detail_cache_key(account: str, client_id: str, refresh_token: str,
+                                 folder: str, message_id: str) -> tuple:
+    token_hash = hashlib.sha256(str(refresh_token or '').encode('utf-8')).hexdigest()[:16]
+    return (
+        str(account or '').strip().lower(),
+        str(client_id or '').strip(),
+        token_hash,
+        normalize_folder_name(folder or 'inbox'),
+        str(message_id or '').strip(),
+    )
+
+
+def _cache_imap_email_detail(account: str, client_id: str, refresh_token: str,
+                             folder: str, message_id: str, detail: Dict[str, Any]) -> None:
+    if not account or not message_id or not isinstance(detail, dict):
+        return
+    key = _build_imap_detail_cache_key(account, client_id, refresh_token, folder, message_id)
+    now = time.monotonic()
+    with _IMAP_RECENT_DETAIL_CACHE_LOCK:
+        _IMAP_RECENT_DETAIL_CACHE[key] = (now + _IMAP_RECENT_DETAIL_CACHE_TTL_SECONDS, detail)
+        if len(_IMAP_RECENT_DETAIL_CACHE) > _IMAP_RECENT_DETAIL_CACHE_MAX_SIZE:
+            expired = [k for k, (exp, _) in _IMAP_RECENT_DETAIL_CACHE.items() if exp <= now]
+            for k in expired:
+                _IMAP_RECENT_DETAIL_CACHE.pop(k, None)
+            while len(_IMAP_RECENT_DETAIL_CACHE) > _IMAP_RECENT_DETAIL_CACHE_MAX_SIZE:
+                oldest_key = next(iter(_IMAP_RECENT_DETAIL_CACHE))
+                _IMAP_RECENT_DETAIL_CACHE.pop(oldest_key, None)
+
+
+def _get_cached_imap_email_detail(account: str, client_id: str, refresh_token: str,
+                                  folder: str, message_id: str) -> Optional[Dict[str, Any]]:
+    key = _build_imap_detail_cache_key(account, client_id, refresh_token, folder, message_id)
+    now = time.monotonic()
+    with _IMAP_RECENT_DETAIL_CACHE_LOCK:
+        entry = _IMAP_RECENT_DETAIL_CACHE.get(key)
+        if not entry:
+            return None
+        expires_at, detail = entry
+        if expires_at <= now:
+            _IMAP_RECENT_DETAIL_CACHE.pop(key, None)
+            return None
+        return dict(detail)
+
+
 def _parse_imap_batch_fetch_items(msg_data: Any) -> Dict[str, tuple[Any, bytes]]:
     """解析单次批量 IMAP FETCH 返回的多封 (msg_id -> (meta, raw_bytes)) 映射。"""
     parsed: Dict[str, tuple[Any, bytes]] = {}
+    last_id: Optional[str] = None
     for entry in msg_data or []:
-        if not (isinstance(entry, tuple) and len(entry) >= 2):
-            continue
-        meta, raw_bytes = entry[0], entry[1]
-        if not isinstance(raw_bytes, (bytes, bytearray)):
-            continue
-        meta_text = (
-            meta.decode('utf-8', errors='ignore')
-            if isinstance(meta, (bytes, bytearray))
-            else str(meta or '')
-        )
-        match = re.match(r'\s*(\d+)\b', meta_text)
-        if not match:
-            continue
-        parsed[match.group(1)] = (meta, bytes(raw_bytes))
+        if isinstance(entry, tuple) and len(entry) >= 2:
+            meta, raw_bytes = entry[0], entry[1]
+            if not isinstance(raw_bytes, (bytes, bytearray)):
+                continue
+            meta_text = (
+                meta.decode('utf-8', errors='ignore')
+                if isinstance(meta, (bytes, bytearray))
+                else str(meta or '')
+            )
+            match = re.match(r'\s*(\d+)\b', meta_text)
+            if not match:
+                continue
+            msg_id_str = match.group(1)
+            last_id = msg_id_str
+            parsed[msg_id_str] = (meta_text, bytes(raw_bytes))
+        elif isinstance(entry, (bytes, bytearray)) and last_id and last_id in parsed:
+            tail_text = entry.decode('utf-8', errors='ignore')
+            if 'FLAGS' in tail_text.upper() or 'INTERNALDATE' in tail_text.upper():
+                prev_meta, prev_bytes = parsed[last_id]
+                parsed[last_id] = (f'{prev_meta} {tail_text}', prev_bytes)
     return parsed
 
 
-def _build_outlook_imap_email_item(msg_id_str: str, fetch_meta: Any, raw_email: bytes) -> Dict[str, Any]:
+def _build_outlook_imap_email_item(msg_id_str: str, fetch_meta: Any, raw_email: bytes,
+                                   include_body_preview: bool = True,
+                                   cache_detail_ctx: Optional[tuple] = None) -> Dict[str, Any]:
     internal_date = extract_imap_internaldate(fetch_meta)
+    meta_text = (
+        fetch_meta.decode('utf-8', errors='ignore')
+        if isinstance(fetch_meta, (bytes, bytearray))
+        else str(fetch_meta or '')
+    )
     msg = email.message_from_bytes(raw_email)
-    return {
+    if include_body_preview and cache_detail_ctx:
+        try:
+            detail_obj = build_email_detail_from_message(msg, msg_id_str, internal_date)
+            _cache_imap_email_detail(*cache_detail_ctx, msg_id_str, detail_obj)
+        except Exception:
+            pass
+    item: Dict[str, Any] = {
         'id': msg_id_str,
         'subject': decode_header_value(msg.get("Subject", "无主题")),
         'from': decode_header_value(msg.get("From", "未知发件人")),
         'to': decode_header_value(msg.get("To", "")),
         'date': internal_date or msg.get("Date", "未知时间"),
         'id_mode': 'sequence',
-        'body_preview': build_email_body_preview(msg),
+        'body_preview': build_email_body_preview(msg) if include_body_preview else '',
     }
+    if 'FLAGS' in meta_text.upper():
+        item['is_read'] = '\\seen' in meta_text.lower()
+    return item
+
+
+def _fetch_imap_sequence_batch(connection, id_list: List[Any], query: str,
+                               fallback_query: Optional[str] = None) -> Dict[str, tuple[Any, bytes]]:
+    if not id_list:
+        return {}
+    seq_set = b','.join(
+        mid if isinstance(mid, bytes) else str(mid).encode('ascii')
+        for mid in id_list
+    )
+    for active_query in [q for q in (query, fallback_query) if q]:
+        try:
+            batch_status, batch_data = connection.fetch(seq_set, active_query)
+            if batch_status == 'OK' and batch_data:
+                parsed = _parse_imap_batch_fetch_items(batch_data)
+                if parsed:
+                    return parsed
+        except Exception:
+            continue
+
+    fetched_map: Dict[str, tuple[Any, bytes]] = {}
+    single_query = fallback_query or query
+    for msg_id in id_list:
+        try:
+            status, msg_data = connection.fetch(msg_id, single_query)
+            if status == 'OK' and msg_data:
+                fetched_map.update(_parse_imap_batch_fetch_items(msg_data))
+        except Exception:
+            continue
+    return fetched_map
 
 
 def get_emails_imap_with_server(account: str, client_id: str, refresh_token: str, folder: str = 'inbox',
                                 skip: int = 0, top: int = 20, server: str = IMAP_SERVER_NEW,
                                 proxy_url: str = None,
                                 fallback_proxy_urls: Optional[List[str]] = None) -> Dict[str, Any]:
-    """使用 IMAP 获取邮件列表（支持分页、文件夹选择和服务器选择）"""
+    """使用 IMAP 获取邮件列表（最新 3 封完整拉取含摘要并预热详情缓存，其余仅拉取头部以大幅提速）"""
     token_result = get_access_token_imap_result(client_id, refresh_token, proxy_url, fallback_proxy_urls)
     if not token_result.get("success"):
         return {"success": False, "error": token_result.get("error")}
@@ -1559,41 +1665,59 @@ def get_emails_imap_with_server(account: str, client_id: str, refresh_token: str
 
         paged_ids = message_ids[start_idx:end_idx][::-1]  # 倒序，最新的在前
 
-        emails = []
-        batch_map: Dict[str, tuple[Any, bytes]] = {}
-        if len(paged_ids) > 1:
-            try:
-                seq_set = b','.join(
-                    mid if isinstance(mid, bytes) else str(mid).encode('ascii')
-                    for mid in paged_ids
-                )
-                batch_status, batch_data = connection.fetch(seq_set, '(INTERNALDATE RFC822)')
-                if batch_status == 'OK' and batch_data:
-                    batch_map = _parse_imap_batch_fetch_items(batch_data)
-            except Exception:
-                batch_map = {}
+        head_count = IMAP_LIST_FULL_PREVIEW_COUNT if skip == 0 else 0
+        head_ids = paged_ids[:head_count]
+        tail_ids = paged_ids[head_count:]
 
-        if batch_map:
-            for msg_id in paged_ids:
-                msg_id_str = msg_id.decode() if isinstance(msg_id, bytes) else str(msg_id)
-                fetched = batch_map.get(msg_id_str)
-                if not fetched:
-                    continue
-                try:
-                    emails.append(_build_outlook_imap_email_item(msg_id_str, fetched[0], fetched[1]))
-                except Exception:
-                    continue
-        else:
-            for msg_id in paged_ids:
-                try:
-                    status, msg_data = connection.fetch(msg_id, '(INTERNALDATE RFC822)')
-                    if status == 'OK' and msg_data and msg_data[0]:
-                        msg_id_str = msg_id.decode() if isinstance(msg_id, bytes) else str(msg_id)
-                        emails.append(
-                            _build_outlook_imap_email_item(msg_id_str, msg_data[0][0], msg_data[0][1])
-                        )
-                except Exception:
-                    continue
+        head_map = _fetch_imap_sequence_batch(
+            connection,
+            head_ids,
+            IMAP_LIST_FULL_FETCH_QUERY,
+            fallback_query='(INTERNALDATE RFC822)',
+        )
+        tail_map = _fetch_imap_sequence_batch(
+            connection,
+            tail_ids,
+            IMAP_LIST_HEADER_FETCH_QUERY,
+            fallback_query='(INTERNALDATE BODY.PEEK[HEADER])',
+        )
+
+        detail_cache_ctx = (account, client_id, refresh_token, folder)
+        emails = []
+        for msg_id in head_ids:
+            msg_id_str = msg_id.decode() if isinstance(msg_id, bytes) else str(msg_id)
+            fetched = head_map.get(msg_id_str)
+            if not fetched:
+                continue
+            try:
+                emails.append(
+                    _build_outlook_imap_email_item(
+                        msg_id_str,
+                        fetched[0],
+                        fetched[1],
+                        include_body_preview=True,
+                        cache_detail_ctx=detail_cache_ctx,
+                    )
+                )
+            except Exception:
+                continue
+
+        for msg_id in tail_ids:
+            msg_id_str = msg_id.decode() if isinstance(msg_id, bytes) else str(msg_id)
+            fetched = tail_map.get(msg_id_str)
+            if not fetched:
+                continue
+            try:
+                emails.append(
+                    _build_outlook_imap_email_item(
+                        msg_id_str,
+                        fetched[0],
+                        fetched[1],
+                        include_body_preview=False,
+                    )
+                )
+            except Exception:
+                continue
 
         emails.sort(key=lambda item: parse_email_datetime(item.get('date')) or datetime.min, reverse=True)
         return {"success": True, "emails": emails}
@@ -1700,7 +1824,11 @@ def _get_email_detail_imap_result_once(account: str, client_id: str, refresh_tok
                                        folder: str = 'inbox', proxy_url: str = None,
                                        fallback_proxy_urls: Optional[List[str]] = None,
                                        preferred_id_mode: str = 'uid') -> Dict[str, Any]:
-    """单次 IMAP 详情获取（不含重试）。"""
+    """单次 IMAP 详情获取（不含重试；优先命中列表刚拉取的近期详情缓存）。"""
+    cached_detail = _get_cached_imap_email_detail(account, client_id, refresh_token, folder, message_id)
+    if cached_detail:
+        return {'success': True, 'email': cached_detail}
+
     token_result = get_access_token_imap_result(client_id, refresh_token, proxy_url, fallback_proxy_urls)
     if not token_result.get('success'):
         return {'success': False, 'error': token_result.get('error')}

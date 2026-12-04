@@ -58,16 +58,23 @@
                     renderSelectedAccountPassportBar();
                 }
                 if (typeof renderEmailFilmstrip === 'function') {
-                    renderEmailFilmstrip([]);
+                    renderEmailFilmstrip([], null, { loading: true });
                 }
             }
 
-            document.getElementById('emailDetail').innerHTML = `
-                <div class="empty-state">
-                    <div class="empty-state-icon">📄</div>
-                    <div class="empty-state-text">选择一封邮件查看详情</div>
-                </div>
-            `;
+            document.getElementById('emailDetail').innerHTML = cache
+                ? `
+                    <div class="empty-state">
+                        <div class="empty-state-icon">📄</div>
+                        <div class="empty-state-text">选择一封邮件查看详情</div>
+                    </div>
+                `
+                : `
+                    <div class="empty-state">
+                        <div class="loading-spinner" style="margin-bottom: 12px;"></div>
+                        <div class="empty-state-text">正在同步最新邮件，请稍候...</div>
+                    </div>
+                `;
             document.getElementById('emailDetailToolbar').style.display = 'none';
             if (typeof clearEmailOtpBannerSlot === 'function') {
                 clearEmailOtpBannerSlot();

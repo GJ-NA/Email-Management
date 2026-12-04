@@ -60,10 +60,14 @@
             return `/api/emails/${encodeURIComponent(email)}?${query.toString()}`;
         }
 
+        let isEmailListLoading = false;
+
         function setEmailListLoadingState(isLoading, options = {}) {
             const refreshBtn = document.querySelector('.refresh-btn');
+            const passportRefreshBtn = document.getElementById('passportQuickRefreshBtn');
             const folderTabs = document.querySelectorAll('.folder-tab');
             const isBackgroundSync = options.background === true;
+            isEmailListLoading = Boolean(isLoading && !isBackgroundSync);
 
             if (refreshBtn) {
                 refreshBtn.disabled = isLoading && !isBackgroundSync;
@@ -73,12 +77,21 @@
                     : '获取邮件';
                 refreshBtn.toggleAttribute('aria-busy', isLoading);
             }
+            if (passportRefreshBtn) {
+                passportRefreshBtn.disabled = isLoading && !isBackgroundSync;
+                passportRefreshBtn.textContent = isLoading
+                    ? (isBackgroundSync ? '后台同步中...' : '同步中...')
+                    : '刷新收件';
+            }
             folderTabs.forEach(tab => {
                 tab.disabled = isLoading && !isBackgroundSync;
                 tab.title = isLoading && isBackgroundSync
                     ? '本地保留邮件已显示，后台同步进行中'
                     : '';
             });
+            if (!isBackgroundSync && (!Array.isArray(currentEmails) || currentEmails.length === 0)) {
+                renderEmailFilmstrip(currentEmails, null, { loading: isEmailListLoading });
+            }
         }
 
         function isCurrentMailboxContext(context) {
@@ -468,6 +481,10 @@
                     actionTitle: '刷新邮件列表'
                 }
             );
+            const detailEl = document.getElementById('emailDetail');
+            if (detailEl && (!Array.isArray(currentEmails) || currentEmails.length === 0)) {
+                detailEl.innerHTML = renderEmptyStateMarkup('⚠️', '获取邮件失败，请点击「刷新收件」重试');
+            }
             window._lastFetchErrorDetails = fetchErrorDetails;
             return false;
         }
@@ -530,6 +547,17 @@
             currentSkip = 0;
             hasMoreEmails = true;
             container.innerHTML = '<div class="loading"><div class="loading-spinner"></div></div>';
+            if (!Array.isArray(currentEmails) || currentEmails.length === 0) {
+                const detailEl = document.getElementById('emailDetail');
+                if (detailEl) {
+                    detailEl.innerHTML = `
+                        <div class="empty-state">
+                            <div class="loading-spinner" style="margin-bottom: 12px;"></div>
+                            <div class="empty-state-text">正在同步最新邮件，请稍候...</div>
+                        </div>
+                    `;
+                }
+            }
             let startedBackgroundSync = false;
 
             try {
@@ -548,6 +576,10 @@
                     onAction: 'refreshEmails()',
                     actionTitle: '刷新邮件列表'
                 });
+                const detailEl = document.getElementById('emailDetail');
+                if (detailEl && (!Array.isArray(currentEmails) || currentEmails.length === 0)) {
+                    detailEl.innerHTML = renderEmptyStateMarkup('⚠️', errorMessage);
+                }
             } finally {
                 if (!startedBackgroundSync) {
                     setEmailListLoadingState(false);
@@ -1255,7 +1287,7 @@
             }
         }
 
-        function renderEmailFilmstrip(sourceEmails = currentEmails, filteredEmails = null) {
+        function renderEmailFilmstrip(sourceEmails = currentEmails, filteredEmails = null, options = {}) {
             const bar = document.getElementById('emailFilmstripBar');
             const grid = document.getElementById('emailFilmstripGrid');
             const countEl = document.getElementById('emailFilmstripTotalCount');
@@ -1272,17 +1304,30 @@
             bar.hidden = false;
             const totalList = Array.isArray(sourceEmails) ? sourceEmails : [];
             const displayList = Array.isArray(filteredEmails) ? filteredEmails : getFilteredEmailList(totalList);
+            const isBusy = options.loading === true
+                || isEmailListLoading
+                || Boolean(document.querySelector('.refresh-btn')?.classList.contains('spinning'));
 
             if (countEl) {
-                countEl.textContent = `全部 ${totalList.length}${hasMoreEmails && totalList.length > 0 ? '+' : ''} 封`;
+                countEl.textContent = (!totalList.length && isBusy)
+                    ? '同步中...'
+                    : `全部 ${totalList.length}${hasMoreEmails && totalList.length > 0 ? '+' : ''} 封`;
             }
             syncFullEmailListDrawerUI();
 
             if (!totalList.length) {
-                const isBusy = document.querySelector('.refresh-btn')?.classList.contains('spinning');
+                if (isBusy) {
+                    grid.innerHTML = `
+                        <div class="email-filmstrip-empty is-loading">
+                            <span class="email-filmstrip-spinner" aria-hidden="true"></span>
+                            <span>正在同步最新 30 封邮件...</span>
+                        </div>
+                    `;
+                    return;
+                }
                 grid.innerHTML = `
                     <div class="email-filmstrip-empty">
-                        <span>${isBusy ? '正在同步最新邮件...' : (isTempEmailGroup ? '暂无邮件 · 点击「刷新收件」拉取' : `${getFolderDisplayName(currentFolder)}暂无邮件`)}</span>
+                        <span>${isTempEmailGroup ? '暂无邮件 · 点击「刷新收件」拉取' : `${getFolderDisplayName(currentFolder)}暂无邮件`}</span>
                     </div>
                 `;
                 return;
@@ -1394,6 +1439,12 @@
                 selectedEmailIds.clear();
                 currentEmailId = null;
                 updateEmailBatchActionBar();
+                if (!isEmailListLoading) {
+                    const detailEl = document.getElementById('emailDetail');
+                    if (detailEl) {
+                        detailEl.innerHTML = renderEmptyStateMarkup('📭', emptyStateText);
+                    }
+                }
                 return;
             }
 
