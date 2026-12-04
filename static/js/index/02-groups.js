@@ -17,6 +17,7 @@
         ];
         const GROUP_COLLAPSED_STORAGE_PREFIX = 'outlook_group_collapsed_';
         let groupTree = [];
+        let groupTreeSearchKeyword = '';
         let selectedAccountVerifyStatus = 'all';
 
         function normalizeGroupLevel(group) {
@@ -313,6 +314,11 @@
             const sourceGroups = Array.isArray(flatGroups) ? flatGroups : groups;
 
             groupTree = buildGroupTree(sourceGroups);
+            renderGroupRibbon(sourceGroups);
+
+            if (!container) {
+                return;
+            }
             if (!sourceGroups.length) {
                 container.innerHTML = renderEmptyStateMarkup('📁', '暂无分组', {
                     onAction: 'loadGroups()',
@@ -321,8 +327,273 @@
                 return;
             }
 
+            if (groupTreeSearchKeyword) {
+                const matchedNodes = flattenGroupTree(groupTree).filter(group => {
+                    const name = normalizeGroupName(group.name).toLowerCase();
+                    const idStr = String(group.id || '');
+                    return name.includes(groupTreeSearchKeyword) || idStr.includes(groupTreeSearchKeyword);
+                });
+                if (!matchedNodes.length) {
+                    container.innerHTML = '<div class="group-tree-empty">没有匹配的分组</div>';
+                    return;
+                }
+                container.innerHTML = matchedNodes.map(group => renderGroupSearchMatchItem(group)).join('');
+                return;
+            }
+
             container.innerHTML = renderGroupTree(groupTree);
         }
+
+        function getGroupAncestorPathLabel(group) {
+            const names = [];
+            let currentParentId = normalizeGroupParentId(group?.parent_id);
+            const visited = new Set();
+            while (currentParentId && !visited.has(currentParentId)) {
+                visited.add(currentParentId);
+                const parent = getGroupById(currentParentId);
+                if (!parent) break;
+                names.unshift(normalizeGroupName(parent.name));
+                currentParentId = normalizeGroupParentId(parent.parent_id);
+            }
+            return names.join(' / ');
+        }
+
+        function renderGroupSearchMatchItem(group) {
+            const isTempGroup = group.name === '临时邮箱';
+            const groupName = normalizeGroupName(group.name);
+            const pathLabel = getGroupAncestorPathLabel(group);
+            const count = group.descendant_account_count ?? group.account_count ?? 0;
+            return `
+                <div class="group-item level-1 ${currentGroupId === group.id ? 'active' : ''} ${isTempGroup ? 'temp-email-group' : ''}"
+                      data-group-id="${group.id}"
+                      onclick="handleGroupClick(event, ${group.id})">
+                    <div class="group-row-1">
+                        <span class="group-toggle-spacer"></span>
+                        <div class="group-color" style="background-color: ${escapeHtml(sanitizeColor(group.color, '#666666'))}"></div>
+                        <span class="group-name" title="${escapeHtml(pathLabel ? `${pathLabel} / ${groupName}` : groupName)}">
+                            ${pathLabel ? `<span class="group-path-hint">${escapeHtml(pathLabel)} / </span>` : ''}${escapeHtml(groupName)}
+                        </span>
+                        <span class="group-count">${count || 0}</span>
+                    </div>
+                </div>
+            `;
+        }
+
+        function getRootGroupIdFor(groupId) {
+            let current = getGroupById(groupId);
+            const visited = new Set();
+            while (current && normalizeGroupParentId(current.parent_id) && !visited.has(Number(current.id))) {
+                visited.add(Number(current.id));
+                const parent = getGroupById(normalizeGroupParentId(current.parent_id));
+                if (!parent) break;
+                current = parent;
+            }
+            return current ? Number(current.id) : null;
+        }
+
+        function bindGroupRibbonWheelScroll() {
+            const scrollEl = document.getElementById('groupRibbonScroll');
+            if (!scrollEl || scrollEl.dataset.wheelBound === 'true') {
+                return;
+            }
+            scrollEl.dataset.wheelBound = 'true';
+            scrollEl.addEventListener('wheel', function (event) {
+                if (scrollEl.scrollWidth <= scrollEl.clientWidth) {
+                    return;
+                }
+                if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+                    scrollEl.scrollLeft += event.deltaY;
+                    event.preventDefault();
+                }
+            }, { passive: false });
+        }
+
+        function renderGroupRibbon(flatGroups) {
+            const sourceGroups = Array.isArray(flatGroups) ? flatGroups : groups;
+            const pinnedContainer = document.getElementById('groupRibbonPinned');
+            const scrollContainer = document.getElementById('groupRibbonScroll');
+            const allLabel = document.getElementById('allGroupsPopoverLabel');
+            const totalBadge = document.getElementById('navbarTotalBadge');
+
+            const tempGroup = sourceGroups.find(group => group.name === '临时邮箱') || null;
+            const nonSystemGroups = sourceGroups.filter(group => !isSystemGroup(group));
+            const rootGroups = buildGroupTree(nonSystemGroups);
+            const totalManagedCount = rootGroups.reduce(
+                (sum, group) => sum + Number(group.descendant_account_count ?? group.account_count ?? 0),
+                0
+            );
+
+            if (totalBadge) {
+                totalBadge.textContent = `● ${totalManagedCount} 邮箱`;
+                totalBadge.hidden = false;
+            }
+            if (allLabel) {
+                allLabel.textContent = nonSystemGroups.length > 0
+                    ? `全部分组 (${nonSystemGroups.length})`
+                    : '全部分组';
+            }
+
+            if (pinnedContainer) {
+                if (tempGroup) {
+                    const isTempActive = Number(currentGroupId) === Number(tempGroup.id);
+                    const tempCount = Number(tempGroup.account_count || 0);
+                    pinnedContainer.innerHTML = `
+                        <button type="button" class="group-ribbon-pill group-ribbon-pill--temp ${isTempActive ? 'is-active' : ''}"
+                            data-ribbon-group-id="${Number(tempGroup.id)}"
+                            onclick="selectGroup(${Number(tempGroup.id)})"
+                            title="切换到临时邮箱">
+                            <span class="group-ribbon-temp-bolt" aria-hidden="true">⚡</span>
+                            <span class="group-ribbon-name">临时邮箱</span>
+                            ${tempCount > 0 ? `<span class="group-ribbon-count">${tempCount}</span>` : ''}
+                        </button>
+                    `;
+                } else {
+                    pinnedContainer.innerHTML = '';
+                }
+            }
+
+            if (!scrollContainer) {
+                return;
+            }
+
+            bindGroupRibbonWheelScroll();
+
+            const activeGroup = getGroupById(currentGroupId);
+            const activeIsNested = Boolean(activeGroup && !isSystemGroup(activeGroup) && normalizeGroupParentId(activeGroup.parent_id));
+            const activeRootId = activeIsNested ? getRootGroupIdFor(activeGroup.id) : null;
+
+            const pillsHtml = [];
+            rootGroups.forEach(root => {
+                const rootId = Number(root.id);
+                const isDirectActive = Number(currentGroupId) === rootId;
+                const hasActiveChild = !isDirectActive && activeRootId === rootId;
+                const descendantCount = getGroupDescendantIds(rootId).length;
+                const accountCount = Number(root.descendant_account_count ?? root.account_count ?? 0);
+                const groupColor = sanitizeColor(root.color, '#0284c7');
+                const groupName = normalizeGroupName(root.name);
+
+                pillsHtml.push(`
+                    <button type="button"
+                        class="group-ribbon-pill ${isDirectActive ? 'is-active' : ''} ${hasActiveChild ? 'has-active-child' : ''}"
+                        data-ribbon-group-id="${rootId}"
+                        onclick="selectGroup(${rootId})"
+                        title="${escapeHtml(groupName)}（${accountCount} 个邮箱${descendantCount > 0 ? `，含 ${descendantCount} 个子分组` : ''}）">
+                        <span class="group-ribbon-dot" style="background-color: ${escapeHtml(groupColor)}"></span>
+                        <span class="group-ribbon-name">${escapeHtml(groupName)}</span>
+                        <span class="group-ribbon-count">${accountCount}</span>
+                        ${descendantCount > 0 ? `<span class="group-ribbon-subbadge" title="含 ${descendantCount} 个子分组">+${descendantCount}</span>` : ''}
+                    </button>
+                `);
+
+                if (hasActiveChild && activeGroup) {
+                    const childCount = Number(activeGroup.descendant_account_count ?? activeGroup.account_count ?? 0);
+                    const childColor = sanitizeColor(activeGroup.color, groupColor);
+                    const childName = normalizeGroupName(activeGroup.name);
+                    pillsHtml.push(`
+                        <button type="button"
+                            class="group-ribbon-pill group-ribbon-pill--child is-active"
+                            data-ribbon-group-id="${Number(activeGroup.id)}"
+                            onclick="selectGroup(${Number(activeGroup.id)})"
+                            title="当前子分组：${escapeHtml(childName)}">
+                            <span class="group-ribbon-dot" style="background-color: ${escapeHtml(childColor)}"></span>
+                            <span class="group-ribbon-name">↳ ${escapeHtml(childName)}</span>
+                            <span class="group-ribbon-count">${childCount}</span>
+                        </button>
+                    `);
+                }
+            });
+
+            scrollContainer.innerHTML = pillsHtml.join('');
+
+            const activePill = scrollContainer.querySelector('.group-ribbon-pill.is-active');
+            if (activePill && typeof activePill.scrollIntoView === 'function') {
+                window.requestAnimationFrame(() => {
+                    activePill.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+                });
+            }
+        }
+
+        function positionAllGroupsPopover() {
+            const panel = document.getElementById('groupPanel');
+            const ribbon = document.getElementById('groupRibbonBar');
+            const trigger = document.getElementById('allGroupsPopoverBtn');
+            if (!panel || !ribbon || isMobileLayout()) {
+                return;
+            }
+            const ribbonRect = ribbon.getBoundingClientRect();
+            const triggerRect = trigger ? trigger.getBoundingClientRect() : ribbonRect;
+            const topPx = Math.max(64, Math.round(ribbonRect.bottom + 8));
+            const rightPx = Math.max(14, Math.round(window.innerWidth - Math.max(triggerRect.right, ribbonRect.right - 64)));
+            panel.style.setProperty('--group-popover-top', `${topPx}px`);
+            panel.style.setProperty('--group-popover-right', `${rightPx}px`);
+        }
+
+        function openAllGroupsPopover() {
+            if (isMobileLayout()) {
+                openMobilePanel('group');
+                return;
+            }
+            const panel = document.getElementById('groupPanel');
+            const trigger = document.getElementById('allGroupsPopoverBtn');
+            const searchInput = document.getElementById('groupTreeSearchInput');
+            if (!panel) return;
+
+            positionAllGroupsPopover();
+            panel.classList.add('is-popover-open');
+            trigger?.setAttribute('aria-expanded', 'true');
+            if (searchInput) {
+                window.requestAnimationFrame(() => {
+                    searchInput.focus();
+                    searchInput.select();
+                });
+            }
+        }
+
+        function closeAllGroupsPopover() {
+            if (isMobileLayout()) {
+                if (typeof closeMobilePanels === 'function') {
+                    closeMobilePanels();
+                }
+                return;
+            }
+            const panel = document.getElementById('groupPanel');
+            const trigger = document.getElementById('allGroupsPopoverBtn');
+            const searchInput = document.getElementById('groupTreeSearchInput');
+            if (!panel || !panel.classList.contains('is-popover-open')) {
+                return;
+            }
+            panel.classList.remove('is-popover-open');
+            trigger?.setAttribute('aria-expanded', 'false');
+            if (groupTreeSearchKeyword) {
+                groupTreeSearchKeyword = '';
+                if (searchInput) searchInput.value = '';
+                renderGroupList(groups);
+            }
+        }
+
+        function toggleAllGroupsPopover(event) {
+            event?.stopPropagation();
+            if (isMobileLayout()) {
+                openMobilePanel('group');
+                return;
+            }
+            const panel = document.getElementById('groupPanel');
+            if (panel?.classList.contains('is-popover-open')) {
+                closeAllGroupsPopover();
+            } else {
+                openAllGroupsPopover();
+            }
+        }
+
+        function handleGroupTreeSearchInput(value) {
+            groupTreeSearchKeyword = String(value || '').trim().toLowerCase();
+            renderGroupList(groups);
+        }
+
+        window.openAllGroupsPopover = openAllGroupsPopover;
+        window.closeAllGroupsPopover = closeAllGroupsPopover;
+        window.toggleAllGroupsPopover = toggleAllGroupsPopover;
+        window.handleGroupTreeSearchInput = handleGroupTreeSearchInput;
 
         function renderGroupTree(nodes) {
             return nodes.map(group => {
@@ -796,6 +1067,10 @@
                 document.querySelectorAll('.group-item').forEach(item => {
                     item.classList.toggle('active', parseInt(item.dataset.groupId) === groupId);
                 });
+                renderGroupRibbon(groups);
+            }
+            if (!isMobileLayout()) {
+                closeAllGroupsPopover();
             }
 
             // 更新邮箱面板标题
@@ -1847,9 +2122,16 @@
                 const emailStyle = acc.last_refresh_status === 'failed' || verifyMeta.isFailed
                     ? 'color: #b42318;'
                     : '';
+                const emailKey = String(acc.email || '').trim().toLowerCase();
+                const inlineOtpHtml = typeof renderAccountInlineOtpPill === 'function'
+                    ? renderAccountInlineOtpPill(acc.email)
+                    : '';
+                const hasTags = Array.isArray(acc.tags) && acc.tags.length > 0;
+                const hasRemark = Boolean(acc.remark && acc.remark.trim());
                 return `
                 <div class="account-item ${currentAccount === acc.email ? 'active' : ''} ${acc.status === 'inactive' ? 'inactive' : ''} ${isPinned ? 'is-pinned' : ''}"
                      data-account-id="${acc.id}"
+                     data-account-email-key="${escapeHtml(emailKey)}"
                      onclick="handleAccountItemClick(event, '${escapeJs(acc.email)}')">
                     <input type="checkbox" class="account-select-checkbox" value="${acc.id}" 
                            data-account-email="${escapeHtml(acc.email)}"
@@ -1865,21 +2147,25 @@
                                     ${escapeHtml(acc.email)}
                                 </div>
                             </div>
+                            <div class="account-title-status">
+                                ${renderAccountVerifyStatus(acc)}
+                                ${acc.status === 'inactive' ? '<span class="account-status-pill muted">已停用</span>' : ''}
+                                ${acc.last_refresh_status === 'failed' ? '<span class="account-status-pill danger">刷新失败</span>' : ''}
+                            </div>
                         </div>
                         <div class="account-meta-row">
-                            <span class="account-status-pill provider"
-                                style="--pill-accent: ${acc.account_type === 'pop3' ? '#7c3aed' : (acc.account_type === 'imap' ? '#0ea5e9' : '#2563eb')}"
-                                title="${escapeHtml(acc.account_type === 'pop3' ? 'POP3 收件' : (acc.account_type === 'imap' ? 'IMAP 收件' : 'Outlook OAuth'))}">
-                                ${escapeHtml(getProviderLabel(acc.provider || (acc.account_type === 'outlook' ? 'outlook' : 'custom')))}${acc.account_type === 'pop3' ? ' POP3' : ''}
-                            </span>
-                            ${renderAccountVerifyStatus(acc)}
-                            ${acc.status === 'inactive' ? '<span class="account-status-pill muted">已停用</span>' : ''}
-                            ${acc.last_refresh_status === 'failed' ? '<span class="account-status-pill danger">刷新失败</span>' : ''}
+                            <div class="account-meta-main">
+                                ${hasTags ? `<div class="account-tags">${renderAccountTagSummary(acc.tags, acc.id)}</div>` : `<span class="account-status-pill provider"
+                                    style="--pill-accent: ${acc.account_type === 'pop3' ? '#7c3aed' : (acc.account_type === 'imap' ? '#0ea5e9' : '#0284c7')}"
+                                    title="${escapeHtml(acc.account_type === 'pop3' ? 'POP3 收件' : (acc.account_type === 'imap' ? 'IMAP 收件' : 'Outlook OAuth'))}">
+                                    ${escapeHtml(getProviderLabel(acc.provider || (acc.account_type === 'outlook' ? 'outlook' : 'custom')))}${acc.account_type === 'pop3' ? ' POP3' : ''}
+                                </span>`}
+                                ${hasRemark ? `<span class="account-remark" title="${escapeHtml(acc.remark)}">${escapeHtml(acc.remark)}</span>` : ''}
+                            </div>
+                            <span class="account-inline-otp-slot">${inlineOtpHtml}</span>
                         </div>
                         ${renderAccountGroupSummary(acc, showSearchGroupInfo)}
                         ${renderAccountAliasSummary(acc.aliases)}
-                        ${acc.remark && acc.remark.trim() ? `<div class="account-remark" title="${escapeHtml(acc.remark)}">${escapeHtml(acc.remark)}</div>` : ''}
-                        ${(acc.tags || []).length ? `<div class="account-tags">${renderAccountTagSummary(acc.tags, acc.id)}</div>` : ''}
                         ${renderAccountFooter(acc)}
                     </div>
                     <div class="account-menu-wrap">
@@ -1915,6 +2201,9 @@
             updateAccountPanelFooterSummary(accounts.length);
             renderAccountActiveFilterChips();
             updateBatchActionBar();
+            if (typeof renderSelectedAccountPassportBar === 'function') {
+                renderSelectedAccountPassportBar();
+            }
             maybeLoadMoreAccounts();
         }
 
@@ -2257,6 +2546,9 @@
             document.getElementById('methodTag').style.display = 'none';
             document.getElementById('folderTabs').style.display = 'none';
             document.getElementById('emailDetailToolbar').style.display = 'none';
+            if (typeof clearEmailOtpBannerSlot === 'function') {
+                clearEmailOtpBannerSlot();
+            }
             document.getElementById('emailList').innerHTML = `
                 <div class="empty-state">
                     <div class="empty-state-icon">📬</div>
@@ -2270,6 +2562,12 @@
                 </div>
             `;
             showEmailList();
+            if (typeof renderSelectedAccountPassportBar === 'function') {
+                renderSelectedAccountPassportBar();
+            }
+            if (typeof renderEmailFilmstrip === 'function') {
+                renderEmailFilmstrip([]);
+            }
             updateMobileContext();
         }
 

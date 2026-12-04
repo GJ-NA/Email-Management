@@ -316,8 +316,8 @@
                 {
                     id: 'act-sidebar',
                     group: '快捷操作',
-                    title: '折叠 / 展开分组侧栏',
-                    meta: '布局',
+                    title: '打开 / 关闭全部分组目录 (G)',
+                    meta: 'G',
                     dot: '#64748b',
                     run: () => typeof toggleGroupPanelCollapse === 'function' && toggleGroupPanelCollapse(),
                 },
@@ -576,10 +576,19 @@
                             e.preventDefault();
                             refreshEmails();
                         }
+                    } else if (key === 'g' || key === 'G') {
+                        if (typeof toggleAllGroupsPopover === 'function') {
+                            e.preventDefault();
+                            toggleAllGroupsPopover();
+                        }
                     } else if (key === '/') {
                         const filterInput = document.getElementById('emailListSearchInput');
                         if (filterInput) {
                             e.preventDefault();
+                            const panel = document.getElementById('emailListPanel');
+                            if (panel && !panel.classList.contains('is-drawer-open') && typeof toggleFullEmailListDrawer === 'function') {
+                                toggleFullEmailListDrawer();
+                            }
                             filterInput.focus();
                             filterInput.select();
                         }

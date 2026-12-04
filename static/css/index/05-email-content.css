@@ -1,28 +1,377 @@
-        /* 右侧主内容区：桌面端双栏（邮件列表 + 内嵌阅读窗格） */
+        /* 右侧悬浮液态玻璃阅读工作台岛（纵向一体流：护照条 → 邮件胶片条 → 可展开全量抽屉 → 水滴验证码岛 → 清透信纸） */
         .content-area {
             flex: 1 1 auto;
             display: flex;
-            flex-direction: row;
-            overflow: hidden;
+            flex-direction: column;
+            gap: 11px;
+            padding: 15px 18px;
+            border-radius: 24px;
+            background: var(--lg-glass-bg);
+            -webkit-backdrop-filter: blur(22px) saturate(180%) contrast(1.02);
+            backdrop-filter: blur(22px) saturate(180%) contrast(1.02);
+            border: 1px solid var(--lg-glass-border);
+            box-shadow: var(--lg-glass-shadow);
             min-width: 0;
             min-height: 0;
-            background: var(--skin-surface);
+            overflow-y: auto;
+            overflow-x: hidden;
             position: relative;
         }
 
-        /* 邮件列表面板 */
-        .email-list-panel {
-            width: 370px;
-            min-width: 300px;
-            max-width: 460px;
-            flex: 0 0 370px;
-            border-right: 1px solid var(--skin-border);
+        /* 1. 选中邮箱快捷通行证与免弹窗改标签条 */
+        .account-passport-strip {
+            padding: 9px 14px;
+            border-radius: 15px;
+            background: var(--lg-lens-bg);
+            -webkit-backdrop-filter: blur(16px) saturate(170%);
+            backdrop-filter: blur(16px) saturate(170%);
+            border: 1px solid var(--lg-lens-border);
+            box-shadow: var(--lg-lens-shadow);
             display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            flex-wrap: wrap;
+            flex-shrink: 0;
+        }
+
+        .account-passport-strip[hidden] {
+            display: none !important;
+        }
+
+        .account-passport-strip__main {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            min-width: 0;
+            flex-wrap: wrap;
+        }
+
+        .account-passport-strip__email {
+            font-size: 13.5px;
+            font-weight: 700;
+            letter-spacing: -0.01em;
+            color: var(--skin-text);
+            max-width: 340px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .passport-chip-btn {
+            height: 25px;
+            padding: 0 10px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.46);
+            border: 1px solid var(--lg-lens-border);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.90);
+            font-size: 11.5px;
+            font-weight: 560;
+            color: var(--skin-text);
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            white-space: nowrap;
+            transition: background-color var(--dur-fast) var(--ease-out);
+        }
+
+        :root[data-theme="dark"] .passport-chip-btn {
+            background: rgba(255, 255, 255, 0.08);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+        }
+
+        .passport-chip-btn:hover:not(:disabled) {
+            background: rgba(255, 255, 255, 0.80);
+        }
+
+        :root[data-theme="dark"] .passport-chip-btn:hover:not(:disabled) {
+            background: rgba(255, 255, 255, 0.16);
+        }
+
+        .passport-chip-btn:disabled {
+            opacity: 0.6;
+            cursor: wait;
+        }
+
+        .passport-chip-btn[hidden] {
+            display: none !important;
+        }
+
+        .account-passport-strip__tags {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+
+        .account-passport-strip__tags:empty {
+            display: none;
+        }
+
+        .passport-tags-label {
+            font-size: 11.5px;
+            color: var(--skin-text-soft);
+            font-weight: 500;
+        }
+
+        .passport-tag-pill {
+            height: 24px;
+            padding: 0 9px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.44);
+            border: 1px solid var(--lg-lens-border);
+            color: var(--skin-text-muted);
+            font-size: 11px;
+            font-weight: 560;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            white-space: nowrap;
+            transition: all var(--dur-fast) var(--ease-out);
+        }
+
+        :root[data-theme="dark"] .passport-tag-pill {
+            background: rgba(255, 255, 255, 0.07);
+        }
+
+        .passport-tag-pill:hover {
+            background: rgba(255, 255, 255, 0.78);
+            color: var(--skin-text);
+        }
+
+        :root[data-theme="dark"] .passport-tag-pill:hover {
+            background: rgba(255, 255, 255, 0.15);
+            color: var(--skin-text);
+        }
+
+        .passport-tag-pill.is-bound {
+            background: var(--skin-success-soft);
+            color: var(--skin-success);
+            border-color: rgba(16, 185, 129, 0.28);
+            font-weight: 640;
+        }
+
+        .passport-tag-check {
+            font-size: 10.5px;
+            line-height: 1;
+        }
+
+        .passport-tag-pill--manage {
+            color: var(--skin-text-soft);
+            border-style: dashed;
+        }
+
+        /* 2. 顶部横向最新邮件胶片条 + 「全部 N 封 ▾」开关 */
+        .email-filmstrip-bar {
+            display: flex;
+            align-items: stretch;
+            gap: 9px;
+            flex-shrink: 0;
+        }
+
+        .email-filmstrip-bar[hidden] {
+            display: none !important;
+        }
+
+        .email-filmstrip-grid {
+            flex: 1 1 auto;
+            min-width: 0;
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 9px;
+        }
+
+        .email-filmstrip-empty {
+            grid-column: 1 / -1;
+            min-height: 54px;
+            border-radius: 15px;
+            background: rgba(255, 255, 255, 0.24);
+            border: 1px dashed var(--lg-lens-border);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 8px 14px;
+            font-size: 12.5px;
+            color: var(--skin-text-soft);
+        }
+
+        :root[data-theme="dark"] .email-filmstrip-empty {
+            background: rgba(255, 255, 255, 0.04);
+        }
+
+        .thread-lens {
+            padding: 10px 13px;
+            border-radius: 15px;
+            text-align: left;
+            background: rgba(255, 255, 255, 0.28);
+            border: 1px solid rgba(255, 255, 255, 0.70);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            gap: 4px;
+            min-width: 0;
+            transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+        }
+
+        :root[data-theme="dark"] .thread-lens {
+            background: rgba(255, 255, 255, 0.05);
+            border-color: rgba(255, 255, 255, 0.10);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+        }
+
+        .thread-lens:hover {
+            background: rgba(255, 255, 255, 0.50);
+        }
+
+        :root[data-theme="dark"] .thread-lens:hover {
+            background: rgba(255, 255, 255, 0.10);
+        }
+
+        .thread-lens.is-active {
+            background: linear-gradient(145deg, rgba(255, 255, 255, 0.78) 0%, rgba(255, 255, 255, 0.50) 100%);
+            border: 1.5px solid rgba(255, 255, 255, 0.98);
+            box-shadow: inset 0 1.5px 1px #ffffff, 0 0 0 1px rgba(14, 165, 233, 0.32), 0 8px 20px -6px rgba(15, 23, 42, 0.07);
+        }
+
+        :root[data-theme="dark"] .thread-lens.is-active {
+            background: linear-gradient(145deg, rgba(56, 189, 248, 0.20) 0%, rgba(30, 41, 65, 0.65) 100%);
+            border-color: rgba(125, 211, 252, 0.45);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 8px 20px -6px rgba(0, 0, 0, 0.45);
+        }
+
+        .thread-lens__top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            min-width: 0;
+        }
+
+        .thread-lens__sender {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            min-width: 0;
+            font-size: 12px;
+            font-weight: 680;
+            color: var(--skin-text);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .thread-lens__dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 999px;
+            background: var(--skin-accent);
+            flex-shrink: 0;
+        }
+
+        .thread-lens__time {
+            font-size: 11px;
+            color: var(--skin-text-soft);
+            white-space: nowrap;
+            flex-shrink: 0;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .thread-lens__subject {
+            font-size: 12px;
+            color: var(--skin-text-muted);
+            min-width: 0;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+        }
+
+        .thread-lens__subject-text {
+            min-width: 0;
+            flex: 1 1 auto;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .thread-lens__otp {
+            font-family: 'SF Mono', 'JetBrains Mono', Consolas, monospace;
+            font-size: 11px;
+            font-weight: 700;
+            color: var(--lg-otp-mini-ink);
+            background: var(--lg-otp-mini-bg);
+            padding: 0 5px;
+            border-radius: 999px;
+            flex-shrink: 0;
+        }
+
+        .email-filmstrip-more-btn {
+            width: 108px;
+            flex-shrink: 0;
+            border-radius: 15px;
+            background: var(--lg-lens-bg);
+            -webkit-backdrop-filter: blur(16px) saturate(170%);
+            backdrop-filter: blur(16px) saturate(170%);
+            border: 1px solid var(--lg-lens-border);
+            box-shadow: var(--lg-lens-shadow);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 2px;
+            padding: 6px 8px;
+            color: var(--skin-text);
+            transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+        }
+
+        .email-filmstrip-more-btn:hover,
+        .email-filmstrip-more-btn.is-active {
+            border-color: var(--skin-accent-border);
+            background: rgba(255, 255, 255, 0.72);
+        }
+
+        :root[data-theme="dark"] .email-filmstrip-more-btn:hover,
+        :root[data-theme="dark"] .email-filmstrip-more-btn.is-active {
+            background: rgba(56, 189, 248, 0.16);
+        }
+
+        .email-filmstrip-more-btn__count {
+            font-size: 11.5px;
+            font-weight: 660;
+            color: var(--skin-text);
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+
+        .email-filmstrip-more-btn__sub {
+            font-size: 10.5px;
+            color: var(--skin-text-soft);
+            white-space: nowrap;
+        }
+
+        /* 3. 可展开全量邮件列表抽屉（点击「全部 N 封 ▾」或按 / 搜索时平滑展开） */
+        .email-list-panel {
+            display: none;
+            width: 100%;
+            max-width: none;
+            min-width: 0;
+            max-height: 310px;
+            flex: 0 0 auto;
+            border-radius: 18px;
+            background: var(--lg-lens-bg);
+            -webkit-backdrop-filter: blur(18px) saturate(175%);
+            backdrop-filter: blur(18px) saturate(175%);
+            border: 1px solid var(--lg-lens-border);
+            box-shadow: var(--lg-lens-shadow);
             flex-direction: column;
             min-height: 0;
             overflow: hidden;
             position: relative;
-            background: var(--skin-surface);
+        }
+
+        .email-list-panel.is-drawer-open {
+            display: flex;
         }
 
         .email-list-panel.hidden {
@@ -30,13 +379,17 @@
         }
 
         .email-list-header {
-            padding: 10px 14px 10px;
+            padding: 9px 14px;
             border-bottom: 1px solid var(--skin-border);
-            background: var(--skin-surface);
+            background: rgba(255, 255, 255, 0.24);
             display: flex;
             flex-direction: column;
-            gap: 8px;
+            gap: 7px;
             flex-shrink: 0;
+        }
+
+        :root[data-theme="dark"] .email-list-header {
+            background: rgba(0, 0, 0, 0.16);
         }
 
         .email-list-header-top {
@@ -44,7 +397,7 @@
             align-items: center;
             justify-content: space-between;
             gap: 8px;
-            min-height: 28px;
+            min-height: 26px;
         }
 
         .email-list-title-wrap {
@@ -61,8 +414,8 @@
 
         .email-list-header h2 {
             margin: 0;
-            font-size: 14.5px;
-            font-weight: 650;
+            font-size: 13.5px;
+            font-weight: 660;
             color: var(--skin-text);
             letter-spacing: -0.01em;
         }
@@ -89,21 +442,29 @@
             width: 28px;
             height: 28px;
             padding: 0;
-            border: 1px solid var(--skin-border);
-            border-radius: 7px;
-            background: var(--skin-surface);
+            border: 1px solid var(--lg-lens-border);
+            border-radius: 9px;
+            background: rgba(255, 255, 255, 0.48);
             color: var(--skin-text-muted);
             cursor: pointer;
             display: inline-flex;
             align-items: center;
             justify-content: center;
             flex-shrink: 0;
-            transition: background-color 0.14s, border-color 0.14s, color 0.14s;
+            transition: background-color 0.14s, color 0.14s;
+        }
+
+        :root[data-theme="dark"] .refresh-btn {
+            background: rgba(255, 255, 255, 0.08);
         }
 
         .refresh-btn:hover {
-            background: var(--skin-surface-hover);
-            border-color: var(--skin-border-strong);
+            background: rgba(255, 255, 255, 0.80);
+            color: var(--skin-text);
+        }
+
+        :root[data-theme="dark"] .refresh-btn:hover {
+            background: rgba(255, 255, 255, 0.15);
             color: var(--skin-text);
         }
 
@@ -111,11 +472,15 @@
         .folder-tabs {
             display: grid;
             grid-template-columns: repeat(3, minmax(0, 1fr));
-            gap: 3px;
+            gap: 4px;
             padding: 3px;
-            border-radius: 9px;
-            background: var(--skin-surface-soft);
-            border: 1px solid var(--skin-border);
+            border-radius: 11px;
+            background: rgba(255, 255, 255, 0.34);
+            border: 1px solid var(--lg-lens-border);
+        }
+
+        :root[data-theme="dark"] .folder-tabs {
+            background: rgba(0, 0, 0, 0.22);
         }
 
         .folder-tab {
@@ -123,14 +488,14 @@
             align-items: center;
             justify-content: center;
             gap: 5px;
-            height: 28px;
+            height: 27px;
             padding: 0 8px;
             border: none;
-            border-radius: 6px;
+            border-radius: 8px;
             background: transparent;
             color: var(--skin-text-muted);
             font-size: 12px;
-            font-weight: 500;
+            font-weight: 540;
             cursor: pointer;
             transition: background-color 0.14s, color 0.14s, box-shadow 0.14s;
             white-space: nowrap;
@@ -141,10 +506,10 @@
         }
 
         .folder-tab.active {
-            background: var(--skin-surface);
-            color: var(--skin-text);
-            font-weight: 600;
-            box-shadow: 0 1px 3px var(--skin-shadow);
+            background: var(--lg-tab-active-bg);
+            color: var(--lg-tab-active-ink);
+            font-weight: 660;
+            box-shadow: 0 2px 8px -2px rgba(15, 23, 42, 0.08);
         }
 
         /* 邮件列表内即时搜索与未读筛选 */
@@ -161,18 +526,26 @@
             display: flex;
             align-items: center;
             gap: 6px;
-            padding: 0 8px;
-            border: 1px solid var(--skin-border);
-            border-radius: 8px;
-            background: var(--skin-surface-muted);
+            padding: 0 10px;
+            border: 1px solid var(--lg-lens-border);
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.48);
             color: var(--skin-text-soft);
             transition: border-color 0.14s, background-color 0.14s, box-shadow 0.14s;
         }
 
+        :root[data-theme="dark"] .email-list-search-wrap {
+            background: rgba(15, 23, 42, 0.55);
+        }
+
         .email-list-search-wrap:focus-within {
-            background: var(--skin-surface);
+            background: rgba(255, 255, 255, 0.84);
             border-color: var(--skin-accent);
             box-shadow: 0 0 0 2.5px var(--skin-ring);
+        }
+
+        :root[data-theme="dark"] .email-list-search-wrap:focus-within {
+            background: rgba(19, 28, 46, 0.88);
         }
 
         .email-list-search-input {
@@ -205,20 +578,29 @@
 
         .email-unread-filter-btn {
             height: 30px;
-            padding: 0 10px;
-            border: 1px solid var(--skin-border);
-            border-radius: 8px;
-            background: var(--skin-surface);
+            padding: 0 12px;
+            border: 1px solid var(--lg-lens-border);
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.46);
             color: var(--skin-text-muted);
             font-size: 12px;
-            font-weight: 500;
+            font-weight: 560;
             cursor: pointer;
             flex-shrink: 0;
             transition: background-color 0.14s, border-color 0.14s, color 0.14s;
         }
 
+        :root[data-theme="dark"] .email-unread-filter-btn {
+            background: rgba(255, 255, 255, 0.08);
+        }
+
         .email-unread-filter-btn:hover {
-            background: var(--skin-surface-hover);
+            background: rgba(255, 255, 255, 0.78);
+            color: var(--skin-text);
+        }
+
+        :root[data-theme="dark"] .email-unread-filter-btn:hover {
+            background: rgba(255, 255, 255, 0.15);
             color: var(--skin-text);
         }
 
@@ -227,13 +609,13 @@
             background: var(--skin-accent-soft);
             border-color: var(--skin-accent-border);
             color: var(--skin-accent);
-            font-weight: 600;
+            font-weight: 660;
         }
 
         .new-mail-notice,
         .mail-sync-status {
             padding: 6px 10px;
-            border-radius: 8px;
+            border-radius: 10px;
             font-size: 12px;
             font-weight: 500;
             display: flex;
@@ -254,33 +636,22 @@
         }
 
         .mail-sync-status {
-            background: var(--skin-surface-soft);
+            background: rgba(255, 255, 255, 0.36);
             color: var(--skin-text-muted);
         }
 
-        .new-mail-notice-btn {
-            border: none;
-            background: var(--skin-accent);
-            color: #ffffff;
-            border-radius: 6px;
-            padding: 2px 8px;
-            font-size: 11.5px;
-            font-weight: 600;
-            cursor: pointer;
-        }
-
-        /* 邮件列表区域 */
+        /* 邮件列表项 */
         .email-list {
             flex: 1 1 auto;
             overflow-y: auto;
             min-height: 0;
-            padding: 6px;
+            padding: 6px 8px;
             -webkit-overflow-scrolling: touch;
             overscroll-behavior: contain;
         }
 
         .email-list-panel.batch-toolbar-active .email-list {
-            padding-bottom: 68px;
+            padding-bottom: 64px;
         }
 
         .email-item {
@@ -288,23 +659,37 @@
             display: flex;
             align-items: flex-start;
             gap: 10px;
-            padding: 11px 12px;
-            margin-bottom: 3px;
-            border-radius: 10px;
+            padding: 9px 12px;
+            margin-bottom: 4px;
+            border-radius: 12px;
             border: 1px solid transparent;
             cursor: pointer;
-            background: transparent;
+            background: rgba(255, 255, 255, 0.24);
             transition: background-color 0.12s ease, border-color 0.12s ease;
         }
 
+        :root[data-theme="dark"] .email-item {
+            background: rgba(255, 255, 255, 0.04);
+        }
+
         .email-item:hover {
-            background: var(--skin-surface-hover);
+            background: rgba(255, 255, 255, 0.52);
+            border-color: var(--lg-lens-border);
+        }
+
+        :root[data-theme="dark"] .email-item:hover {
+            background: rgba(255, 255, 255, 0.09);
         }
 
         .email-item.active {
-            background: var(--skin-surface-active);
-            border-color: var(--skin-accent-border);
-            box-shadow: inset 2.5px 0 0 var(--skin-accent);
+            background: rgba(255, 255, 255, 0.78);
+            border-color: rgba(14, 165, 233, 0.35);
+            box-shadow: inset 3px 0 0 var(--skin-accent);
+        }
+
+        :root[data-theme="dark"] .email-item.active {
+            background: rgba(56, 189, 248, 0.16);
+            border-color: rgba(56, 189, 248, 0.38);
         }
 
         .email-item.newly-synced {
@@ -315,7 +700,7 @@
         .email-checkbox-wrapper {
             padding-top: 3px;
             flex-shrink: 0;
-            opacity: 0.35;
+            opacity: 0.45;
             transition: opacity 0.12s ease;
         }
 
@@ -337,7 +722,7 @@
             min-width: 0;
             display: flex;
             flex-direction: column;
-            gap: 3px;
+            gap: 2px;
         }
 
         .email-top-row {
@@ -373,7 +758,7 @@
 
         .email-from {
             font-size: 13px;
-            font-weight: 500;
+            font-weight: 560;
             color: var(--skin-text);
             overflow: hidden;
             text-overflow: ellipsis;
@@ -402,8 +787,8 @@
             font-size: 10.5px;
             font-weight: 600;
             padding: 1px 6px;
-            border-radius: 5px;
-            background: var(--skin-surface-soft);
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.52);
             color: var(--skin-text-soft);
             flex-shrink: 0;
         }
@@ -423,7 +808,7 @@
 
         .email-subject {
             font-size: 13px;
-            font-weight: 500;
+            font-weight: 540;
             color: var(--skin-text);
             overflow: hidden;
             text-overflow: ellipsis;
@@ -437,17 +822,16 @@
         .email-preview {
             font-size: 12px;
             color: var(--skin-text-muted);
-            line-height: 1.45;
+            line-height: 1.4;
             overflow: hidden;
             display: -webkit-box;
             -webkit-box-orient: vertical;
-            -webkit-line-clamp: 2;
+            -webkit-line-clamp: 1;
             word-break: break-word;
         }
 
-        /* 验证码 (OTP) 一键复制徽章 */
         .email-otp-row {
-            margin-top: 4px;
+            margin-top: 3px;
             display: flex;
             align-items: center;
             gap: 6px;
@@ -457,29 +841,23 @@
             display: inline-flex;
             align-items: center;
             gap: 5px;
-            padding: 2px 8px;
-            border: 1px solid var(--skin-accent-border);
-            border-radius: 6px;
-            background: var(--skin-accent-soft);
-            color: var(--skin-accent);
+            padding: 2px 9px;
+            border: 1px solid var(--lg-otp-mini-rim);
+            border-radius: 999px;
+            background: var(--lg-otp-mini-bg);
+            color: var(--lg-otp-mini-ink);
             font-size: 11.5px;
-            font-weight: 650;
+            font-weight: 680;
             cursor: pointer;
-            transition: background-color 0.14s, color 0.14s, transform 0.1s;
-        }
-
-        .email-otp-pill:hover {
-            background: var(--skin-accent);
-            color: #ffffff;
+            transition: transform 0.1s;
         }
 
         .email-otp-pill code {
-            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-family: 'SF Mono', 'JetBrains Mono', Consolas, monospace;
             font-size: 12px;
-            letter-spacing: 0.06em;
+            letter-spacing: 0.05em;
         }
 
-        /* 邮件悬浮快捷操作 */
         .email-hover-actions {
             position: absolute;
             top: 8px;
@@ -488,13 +866,17 @@
             align-items: center;
             gap: 3px;
             padding: 2px;
-            border-radius: 7px;
-            background: var(--skin-surface);
-            border: 1px solid var(--skin-border);
+            border-radius: 8px;
+            background: rgba(255, 255, 255, 0.88);
+            border: 1px solid var(--lg-lens-border);
             box-shadow: 0 4px 12px var(--skin-shadow);
             opacity: 0;
             pointer-events: none;
             transition: opacity 0.12s ease;
+        }
+
+        :root[data-theme="dark"] .email-hover-actions {
+            background: rgba(19, 28, 46, 0.92);
         }
 
         .email-item:hover .email-hover-actions {
@@ -506,7 +888,7 @@
             width: 24px;
             height: 24px;
             border: none;
-            border-radius: 5px;
+            border-radius: 6px;
             background: transparent;
             color: var(--skin-text-muted);
             cursor: pointer;
@@ -526,95 +908,226 @@
             color: var(--skin-danger);
         }
 
-        /* 右侧内嵌邮件阅读窗格 */
+        /* 4. 水滴验证码透镜岛 + 5. 高透磨砂玻璃阅读信纸 */
         .email-detail-panel {
             flex: 1 1 auto;
             min-width: 0;
-            min-height: 0;
+            min-height: 300px;
             display: flex;
             flex-direction: column;
-            background: var(--skin-surface);
-            overflow: hidden;
+            gap: 11px;
+            background: transparent;
+            overflow: visible;
         }
 
-        .email-detail-toolbar {
-            height: 46px;
-            padding: 0 18px;
-            border-bottom: 1px solid var(--skin-border);
-            background: var(--skin-surface);
+        .email-otp-banner-slot[hidden] {
+            display: none !important;
+        }
+
+        /* 水滴棱镜验证码大岛（全透清玻璃 + 微透暖晶复制薄片） */
+        .email-detail-otp-banner {
+            position: relative;
+            overflow: hidden;
+            padding: 15px 22px;
+            border-radius: 20px;
+            background: var(--lg-otp-lens-tint);
+            -webkit-backdrop-filter: blur(20px) saturate(190%);
+            backdrop-filter: blur(20px) saturate(190%);
+            border: 1.5px solid var(--lg-popover-border);
+            box-shadow:
+                inset 0 2px 1.5px rgba(255, 255, 255, 0.96),
+                inset 0 -2px 3px rgba(255, 255, 255, 0.58),
+                0 14px 30px -10px rgba(15, 23, 42, 0.06);
             display: flex;
             align-items: center;
-            gap: 8px;
+            justify-content: space-between;
+            gap: 16px;
             flex-shrink: 0;
         }
 
-        .email-detail-toolbar-spacer {
+        :root[data-theme="dark"] .email-detail-otp-banner {
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 14px 30px -10px rgba(0, 0, 0, 0.45);
+        }
+
+        .email-detail-otp-banner__info {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 2px;
+            min-width: 0;
+        }
+
+        .email-detail-otp-banner__label {
+            font-size: 11.5px;
+            font-weight: 680;
+            color: var(--skin-accent);
+        }
+
+        .email-detail-otp-banner__code {
+            font-family: 'SF Mono', 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace;
+            font-size: 29px;
+            font-weight: 780;
+            letter-spacing: 0.10em;
+            line-height: 1.15;
+            color: var(--skin-text);
+            font-variant-numeric: tabular-nums;
+        }
+
+        .email-detail-otp-banner__btn {
+            height: 37px;
+            padding: 0 19px;
+            border-radius: 999px;
+            background: var(--lg-cta-bg);
+            color: var(--lg-cta-ink);
+            border: 1px solid var(--lg-cta-border);
+            box-shadow: var(--lg-cta-shadow);
+            -webkit-backdrop-filter: blur(16px) saturate(180%);
+            backdrop-filter: blur(16px) saturate(180%);
+            font-size: 13px;
+            font-weight: 670;
+            cursor: pointer;
+            flex-shrink: 0;
+            transition: background var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+        }
+
+        .email-detail-otp-banner__btn:hover {
+            background: var(--lg-cta-bg-hover);
+        }
+
+        /* 清透磨砂玻璃信纸壳（承载右上动作胶囊 + 信件正文） */
+        .email-detail-sheet {
+            position: relative;
             flex: 1 1 auto;
+            min-height: 280px;
+            border-radius: 20px;
+            background: var(--lg-letter-bg);
+            -webkit-backdrop-filter: blur(24px) saturate(180%);
+            backdrop-filter: blur(24px) saturate(180%);
+            border: 1px solid var(--lg-popover-border);
+            box-shadow:
+                inset 0 1.5px 1px rgba(255, 255, 255, 0.96),
+                inset 0 -1px 2px rgba(255, 255, 255, 0.54),
+                0 8px 24px -8px rgba(15, 23, 42, 0.04);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        :root[data-theme="dark"] .email-detail-sheet {
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 10px 28px -8px rgba(0, 0, 0, 0.42);
+        }
+
+        .email-detail-toolbar {
+            position: absolute;
+            top: 20px;
+            right: 24px;
+            z-index: 6;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            background: transparent;
+            border: none;
+            padding: 0;
+        }
+
+        .email-detail-toolbar-spacer {
+            display: none;
         }
 
         .email-detail-action-btn {
-            height: 30px;
+            height: 27px;
             padding: 0 10px;
-            border: 1px solid var(--skin-border);
-            border-radius: 7px;
-            background: var(--skin-surface);
-            color: var(--skin-text-muted);
-            font-size: 12.5px;
-            font-weight: 500;
+            border: 1px solid var(--lg-lens-border);
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.56);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+            color: var(--skin-text);
+            font-size: 11.5px;
+            font-weight: 560;
             cursor: pointer;
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            gap: 5px;
+            gap: 4px;
+            white-space: nowrap;
             transition: background-color 0.14s, border-color 0.14s, color 0.14s;
         }
 
+        :root[data-theme="dark"] .email-detail-action-btn {
+            background: rgba(255, 255, 255, 0.08);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+        }
+
+        .email-detail-action-btn .btn-icon {
+            display: none;
+        }
+
         .email-detail-action-btn:hover {
-            background: var(--skin-surface-hover);
-            border-color: var(--skin-border-strong);
-            color: var(--skin-text);
+            background: rgba(255, 255, 255, 0.88);
+            border-color: var(--skin-accent-border);
+        }
+
+        :root[data-theme="dark"] .email-detail-action-btn:hover {
+            background: rgba(255, 255, 255, 0.16);
         }
 
         .email-detail-action-btn--back {
             display: none;
         }
 
+        .email-detail-action-btn--back .btn-icon {
+            display: inline-block;
+        }
+
         .email-detail-action-btn--delete {
-            border-color: transparent;
+            background: var(--skin-danger-soft);
+            border-color: rgba(239, 68, 68, 0.24);
             color: var(--skin-danger);
-            background: transparent;
         }
 
         .email-detail-action-btn--delete:hover {
-            background: var(--skin-danger-soft);
-            border-color: var(--skin-danger);
+            background: rgba(239, 68, 68, 0.20);
+            border-color: rgba(239, 68, 68, 0.42);
             color: var(--skin-danger);
         }
 
         .email-trust-toggle {
-            height: 30px;
+            height: 27px;
             padding: 0 10px;
-            border: 1px solid var(--skin-border);
-            border-radius: 7px;
-            background: var(--skin-surface);
+            border: 1px solid var(--lg-lens-border);
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.56);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92);
             color: var(--skin-text-muted);
-            font-size: 12.5px;
-            font-weight: 500;
+            font-size: 11.5px;
+            font-weight: 560;
             display: inline-flex;
             align-items: center;
             gap: 5px;
             cursor: pointer;
             user-select: none;
+            white-space: nowrap;
             transition: background-color 0.14s, border-color 0.14s, color 0.14s;
         }
 
+        :root[data-theme="dark"] .email-trust-toggle {
+            background: rgba(255, 255, 255, 0.08);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+        }
+
+        .email-trust-toggle .btn-icon {
+            display: none;
+        }
+
         .email-trust-toggle input {
+            width: 12px;
+            height: 12px;
             accent-color: var(--skin-accent);
         }
 
         .email-trust-toggle:has(input:checked) {
             background: var(--skin-success-soft);
-            border-color: var(--skin-success);
+            border-color: rgba(16, 185, 129, 0.35);
             color: var(--skin-success);
         }
 
@@ -627,7 +1140,6 @@
         #emailDetail {
             flex: 1 1 auto;
             min-height: 0;
-            overflow: hidden;
             display: flex;
             flex-direction: column;
         }
@@ -637,82 +1149,55 @@
             min-height: 0;
             display: flex;
             flex-direction: column;
-            overflow-y: auto;
-            padding: 22px 26px 28px;
+        }
+
+        .email-detail-paper {
+            flex: 1 1 auto;
+            padding: 24px 28px 28px;
+            display: flex;
+            flex-direction: column;
         }
 
         .email-detail-header {
-            padding-bottom: 16px;
+            padding-bottom: 15px;
+            padding-right: 260px;
             margin-bottom: 18px;
             border-bottom: 1px solid var(--skin-border);
         }
 
         .email-detail-subject {
-            font-size: 19px;
+            font-size: 20px;
             font-weight: 700;
-            line-height: 1.35;
+            line-height: 1.32;
             letter-spacing: -0.02em;
             color: var(--skin-text);
-            margin-bottom: 14px;
+            margin-bottom: 6px;
             word-break: break-word;
         }
 
-        /* 邮件详情顶部验证码高亮横幅 */
-        .email-detail-otp-banner {
+        .email-detail-meta-strip {
             display: flex;
             align-items: center;
-            justify-content: space-between;
-            gap: 12px;
-            padding: 10px 14px;
-            margin-bottom: 14px;
-            border-radius: 10px;
-            border: 1px solid var(--skin-accent-border);
-            background: var(--skin-accent-soft);
+            flex-wrap: wrap;
+            gap: 6px;
+            font-size: 12.5px;
+            color: var(--skin-text-soft);
         }
 
-        .email-detail-otp-banner__info {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            min-width: 0;
-        }
-
-        .email-detail-otp-banner__label {
-            font-size: 12px;
-            font-weight: 600;
+        .email-detail-meta-strip strong {
+            font-weight: 560;
             color: var(--skin-text-muted);
         }
 
-        .email-detail-otp-banner__code {
-            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-            font-size: 18px;
-            font-weight: 700;
-            letter-spacing: 0.12em;
-            color: var(--skin-accent);
-        }
-
-        .email-detail-otp-banner__btn {
-            height: 30px;
-            padding: 0 12px;
-            border: none;
-            border-radius: 7px;
-            background: var(--skin-accent);
-            color: #ffffff;
-            font-size: 12.5px;
-            font-weight: 600;
-            cursor: pointer;
-            flex-shrink: 0;
-            transition: background-color 0.14s;
-        }
-
-        .email-detail-otp-banner__btn:hover {
-            background: var(--skin-accent-hover);
+        .email-detail-meta-strip__sep {
+            opacity: 0.55;
         }
 
         .email-detail-meta {
             display: flex;
             flex-direction: column;
-            gap: 5px;
+            gap: 4px;
+            margin-top: 8px;
             font-size: 12.5px;
             color: var(--skin-text-muted);
         }
@@ -744,27 +1229,32 @@
         #emailBodyFrame {
             width: 100%;
             min-height: 360px;
-            border: 1px solid var(--skin-border);
-            border-radius: 10px;
-            background: #ffffff;
+            border: 1px solid rgba(255, 255, 255, 0.72);
+            border-radius: 14px;
+            background: rgba(255, 255, 255, 0.94);
             display: block;
         }
 
         .email-body-text {
             white-space: pre-wrap;
             font-size: 14px;
-            line-height: 1.75;
+            line-height: 1.78;
             color: var(--skin-text);
             word-break: break-word;
+            max-width: 72ch;
         }
 
         /* 附件区块 */
         .email-attachments {
             margin-bottom: 18px;
             padding: 14px;
-            border: 1px solid var(--skin-border);
-            border-radius: 12px;
-            background: var(--skin-surface-muted);
+            border: 1px solid var(--lg-lens-border);
+            border-radius: 14px;
+            background: rgba(255, 255, 255, 0.42);
+        }
+
+        :root[data-theme="dark"] .email-attachments {
+            background: rgba(255, 255, 255, 0.05);
         }
 
         .email-attachments__header {
@@ -792,18 +1282,19 @@
             align-items: center;
             justify-content: center;
             height: 28px;
-            padding: 0 10px;
-            border-radius: 7px;
-            background: var(--skin-accent);
-            color: #ffffff;
+            padding: 0 12px;
+            border-radius: 999px;
+            background: var(--lg-cta-bg);
+            border: 1px solid var(--lg-cta-border);
+            color: var(--lg-cta-ink);
             font-size: 12px;
-            font-weight: 600;
+            font-weight: 650;
             text-decoration: none;
-            transition: background-color 0.14s;
+            transition: background 0.14s;
         }
 
         .email-attachments__download-all:hover {
-            background: var(--skin-accent-hover);
+            background: var(--lg-cta-bg-hover);
         }
 
         .email-attachments__list {
@@ -816,23 +1307,31 @@
             align-items: center;
             gap: 10px;
             padding: 10px 12px;
-            border-radius: 10px;
-            border: 1px solid var(--skin-border);
-            background: var(--skin-surface);
+            border-radius: 12px;
+            border: 1px solid var(--lg-lens-border);
+            background: rgba(255, 255, 255, 0.56);
             color: inherit;
             text-decoration: none;
             transition: border-color 0.14s, background-color 0.14s;
         }
 
+        :root[data-theme="dark"] .email-attachment-item {
+            background: rgba(255, 255, 255, 0.06);
+        }
+
         .email-attachment-item:hover {
             border-color: var(--skin-accent-border);
-            background: var(--skin-surface-hover);
+            background: rgba(255, 255, 255, 0.84);
+        }
+
+        :root[data-theme="dark"] .email-attachment-item:hover {
+            background: rgba(255, 255, 255, 0.12);
         }
 
         .email-attachment-item__icon {
             width: 32px;
             height: 32px;
-            border-radius: 8px;
+            border-radius: 9px;
             background: var(--skin-accent-soft);
             color: var(--skin-accent);
             display: inline-flex;
@@ -866,8 +1365,8 @@
 
         .email-attachment-item__action {
             flex-shrink: 0;
-            padding: 3px 9px;
-            border-radius: 6px;
+            padding: 3px 10px;
+            border-radius: 999px;
             background: var(--skin-accent-soft);
             color: var(--skin-accent);
             font-size: 11.5px;
@@ -879,7 +1378,9 @@
             display: none;
             position: fixed;
             inset: 0;
-            background-color: rgba(12, 13, 16, 0.92);
+            background-color: rgba(12, 16, 26, 0.90);
+            -webkit-backdrop-filter: blur(8px);
+            backdrop-filter: blur(8px);
             z-index: 2000;
             overflow: hidden;
         }
@@ -890,13 +1391,13 @@
         }
 
         .fullscreen-email-header {
-            background-color: #14151a;
+            background-color: #101624;
             color: #f3f4f6;
             padding: 12px 20px;
             display: flex;
             justify-content: space-between;
             align-items: center;
-            border-bottom: 1px solid #242630;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.10);
             flex-shrink: 0;
             gap: 16px;
         }
@@ -917,7 +1418,7 @@
             line-height: 1;
             width: 32px;
             height: 32px;
-            border-radius: 7px;
+            border-radius: 8px;
             cursor: pointer;
             display: inline-flex;
             align-items: center;
@@ -967,8 +1468,8 @@
             border: 1px solid rgba(255, 255, 255, 0.2);
             background: rgba(255, 255, 255, 0.08);
             color: #f3f4f6;
-            border-radius: 7px;
-            padding: 6px 11px;
+            border-radius: 8px;
+            padding: 6px 12px;
             font-size: 12.5px;
             cursor: pointer;
         }
@@ -998,6 +1499,7 @@
             align-items: center;
             justify-content: center;
             height: 100%;
+            min-height: 220px;
             color: var(--skin-text-soft);
             padding: 32px 24px;
             text-align: center;
@@ -1005,17 +1507,18 @@
         }
 
         .empty-state-icon {
-            font-size: 36px;
+            font-size: 34px;
             opacity: 0.45;
         }
 
         .empty-state-icon-svg {
             width: 52px;
             height: 52px;
-            border-radius: 14px;
-            background: var(--skin-surface-soft);
-            border: 1px solid var(--skin-border);
-            color: var(--skin-text-soft);
+            border-radius: 15px;
+            background: var(--lg-lens-bg);
+            border: 1px solid var(--lg-lens-border);
+            box-shadow: var(--lg-lens-shadow);
+            color: var(--skin-accent);
             display: inline-flex;
             align-items: center;
             justify-content: center;
@@ -1042,7 +1545,7 @@
 
         .empty-state-title {
             font-size: 15px;
-            font-weight: 600;
+            font-weight: 660;
             color: var(--skin-text);
         }
 
@@ -1074,25 +1577,32 @@
             justify-content: center;
             gap: 6px;
             padding: 7px 16px;
-            border: 1px solid var(--skin-border-strong);
-            border-radius: 8px;
-            background: var(--skin-surface);
+            border: 1px solid var(--lg-lens-border);
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.62);
             color: var(--skin-text);
             font-size: 12.5px;
-            font-weight: 500;
+            font-weight: 560;
             white-space: nowrap;
             flex-shrink: 0;
             cursor: pointer;
             transition: background-color 0.14s, border-color 0.14s;
         }
 
-        .empty-state-refresh-btn:hover {
-            border-color: var(--skin-accent);
-            color: var(--skin-accent);
-            background: var(--skin-accent-soft);
+        :root[data-theme="dark"] .empty-state-refresh-btn {
+            background: rgba(255, 255, 255, 0.08);
         }
 
-        /* 加载动画 */
+        .empty-state-refresh-btn:hover {
+            border-color: var(--skin-accent-border);
+            color: var(--skin-accent);
+            background: rgba(255, 255, 255, 0.88);
+        }
+
+        :root[data-theme="dark"] .empty-state-refresh-btn:hover {
+            background: rgba(56, 189, 248, 0.16);
+        }
+
         .loading {
             display: flex;
             align-items: center;

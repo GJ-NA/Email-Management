@@ -169,6 +169,9 @@
                     if (typeof renderImportTagOptions === 'function') {
                         renderImportTagOptions();
                     }
+                    if (typeof renderSelectedAccountPassportBar === 'function') {
+                        renderSelectedAccountPassportBar();
+                    }
                     if (selectedBeforePrune !== selectedAfterPrune && currentGroupId) {
                         refreshVisibleAccountList(true);
                     }

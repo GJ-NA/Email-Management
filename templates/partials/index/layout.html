@@ -1,4 +1,35 @@
-    <!-- 顶部导航栏 -->
+    <!-- 极昼冰晶 3D 立体流光丝带底景（为上层清玻璃提供真实透视折射边缘） -->
+    <div class="liquid-silk-stage" aria-hidden="true">
+        <svg viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">
+            <defs>
+                <linearGradient id="lgRibMain" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" style="stop-color:var(--lg-wave-a1);stop-opacity:0.42"></stop>
+                    <stop offset="50%" style="stop-color:var(--lg-wave-a2);stop-opacity:0.26"></stop>
+                    <stop offset="100%" style="stop-color:#ffffff;stop-opacity:0"></stop>
+                </linearGradient>
+                <linearGradient id="lgRibSub" x1="100%" y1="100%" x2="0%" y2="0%">
+                    <stop offset="0%" style="stop-color:var(--lg-wave-b1);stop-opacity:0.34"></stop>
+                    <stop offset="60%" style="stop-color:var(--lg-wave-b2);stop-opacity:0.18"></stop>
+                    <stop offset="100%" style="stop-color:#ffffff;stop-opacity:0"></stop>
+                </linearGradient>
+                <radialGradient id="lgPopOrb" cx="50%" cy="50%" r="50%">
+                    <stop offset="0%" style="stop-color:var(--lg-wave-pop);stop-opacity:0.22"></stop>
+                    <stop offset="65%" style="stop-color:var(--lg-wave-pop);stop-opacity:0.06"></stop>
+                    <stop offset="100%" style="stop-color:var(--lg-wave-pop);stop-opacity:0"></stop>
+                </radialGradient>
+                <filter id="lgSilkBlur" x="-10%" y="-10%" width="120%" height="120%">
+                    <feGaussianBlur stdDeviation="6"></feGaussianBlur>
+                </filter>
+            </defs>
+            <path filter="url(#lgSilkBlur)" fill="url(#lgRibMain)" d="M-80,40 C160,60 280,270 590,310 C860,345 1020,230 1280,320 L1280,500 C980,410 780,520 480,470 C210,425 40,240 -80,260 Z"></path>
+            <path filter="url(#lgSilkBlur)" fill="url(#lgRibSub)" d="M360,680 C660,560 940,740 1480,520 L1480,920 L240,920 Z"></path>
+            <circle cx="1290" cy="340" r="200" fill="url(#lgPopOrb)"></circle>
+            <path class="liquid-silk-caustic" fill="none" stroke-width="2.5" d="M-60,245 C200,220 420,420 790,375 C1060,342 1240,255 1490,335"></path>
+            <path class="liquid-silk-caustic liquid-silk-caustic--sub" fill="none" stroke-width="2" d="M260,720 C580,585 920,735 1480,545"></path>
+        </svg>
+    </div>
+
+    <!-- 顶部悬浮水滴玻璃导航舱 -->
     <nav class="navbar">
         <div class="navbar-brand">
             <span class="navbar-brand-mark" aria-hidden="true">
@@ -8,6 +39,7 @@
                 </svg>
             </span>
             <span class="navbar-brand-title">Email Management</span>
+            <span class="navbar-status-droplet" id="navbarTotalBadge" hidden>● 0 邮箱</span>
         </div>
 
         <div class="navbar-center">
@@ -104,16 +136,39 @@
                     </svg>
                     <span class="navbar-tool-label mobile-inline-label">退出登录</span>
                 </button>
+                <button class="navbar-warm-cta-btn" id="navbarImportAccountBtn" type="button" onclick="showAddAccountModal()" title="导入邮箱账号">
+                    <span>+ 导入账号</span>
+                </button>
             </div>
         </div>
     </nav>
 
+    <!-- 第 2 层：独占整屏宽度的悬浮液态水滴分组丝带舱 -->
+    <div class="group-ribbon-dock" id="groupRibbonBar" role="navigation" aria-label="分组快速切换栏">
+        <div class="group-ribbon-pinned" id="groupRibbonPinned"></div>
+        <div class="group-ribbon-scroll" id="groupRibbonScroll" aria-label="常用分组列表"></div>
+        <div class="group-ribbon-right">
+            <button type="button" class="group-ribbon-all-btn" id="allGroupsPopoverBtn"
+                aria-expanded="false" aria-controls="groupPanel" onclick="toggleAllGroupsPopover(event)"
+                title="查看与搜索全部分组及子分组 (快捷键 G)">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+                </svg>
+                <span id="allGroupsPopoverLabel">全部分组</span>
+                <span class="group-ribbon-caret" aria-hidden="true">▾</span>
+            </button>
+            <button type="button" class="group-ribbon-add-btn" onclick="showAddGroupModal()" title="新建分组">
+                + 新建
+            </button>
+        </div>
+    </div>
+
     <!-- 主工作台容器 -->
     <div class="main-container">
-        <!-- 分组侧栏 -->
+        <!-- 全部分组与三级目录树浮层（桌面端由「全部分组 ▾」呼出，移动端为侧滑抽屉） -->
         <aside class="group-panel" id="groupPanel" aria-label="分组导航">
             <div class="panel-header">
-                <span class="panel-title">分组</span>
+                <span class="panel-title">全部分组与子目录</span>
                 <div class="panel-header-actions">
                     <button class="panel-action-btn" onclick="showAddGroupModal()" title="新建分组" aria-label="新建分组">
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -121,14 +176,18 @@
                             <line x1="5" y1="12" x2="19" y2="12"></line>
                         </svg>
                     </button>
-                    <button class="panel-action-btn" id="collapseGroupPanelBtn" onclick="toggleGroupPanelCollapse()" title="折叠分组栏" aria-label="折叠分组栏">
+                    <button class="panel-action-btn" id="collapseGroupPanelBtn" onclick="closeAllGroupsPopover()" title="关闭分组浮层" aria-label="关闭分组浮层">
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <rect x="3" y="3" width="18" height="18" rx="2"></rect>
-                            <line x1="9" y1="3" x2="9" y2="21"></line>
-                            <polyline points="15 9 12 12 15 15"></polyline>
+                            <line x1="18" y1="6" x2="6" y2="18"></line>
+                            <line x1="6" y1="6" x2="18" y2="18"></line>
                         </svg>
                     </button>
                 </div>
+            </div>
+            <div class="group-tree-search-wrap">
+                <input type="search" id="groupTreeSearchInput" class="group-tree-search-input"
+                    placeholder="输入名称或编号秒筛分组..." autocomplete="off" spellcheck="false"
+                    oninput="handleGroupTreeSearchInput(this.value)">
             </div>
             <div class="group-list" id="groupList">
                 <!-- 分组列表由 JS 动态加载 -->
@@ -502,7 +561,28 @@
                 </button>
             </div>
 
-            <!-- 邮件列表面板 -->
+            <!-- 选中邮箱快捷护照条（复制邮箱、单号验活、免弹窗一键改标签） -->
+            <div class="account-passport-strip" id="selectedAccountPassportBar" hidden>
+                <div class="account-passport-strip__main">
+                    <strong class="account-passport-strip__email" id="passportAccountEmail"></strong>
+                    <button type="button" class="passport-chip-btn" onclick="copySelectedPassportEmail()" title="复制当前邮箱地址">复制邮箱</button>
+                    <button type="button" class="passport-chip-btn" id="passportQuickVerifyBtn" onclick="quickVerifySelectedPassportAccount()" title="立即单独验活当前账号">单号验活</button>
+                    <button type="button" class="passport-chip-btn" onclick="refreshEmails()" title="刷新当前收件箱 (R)">刷新收件</button>
+                </div>
+                <div class="account-passport-strip__tags" id="passportQuickTagsWrap"></div>
+            </div>
+
+            <!-- 顶部横向最新邮件胶片条 + 「全部 N 封 ▾」完整列表抽屉开关 -->
+            <div class="email-filmstrip-bar" id="emailFilmstripBar" hidden>
+                <div class="email-filmstrip-grid" id="emailFilmstripGrid" role="list" aria-label="最新邮件快速切换"></div>
+                <button type="button" class="email-filmstrip-more-btn" id="toggleFullEmailListBtn"
+                    aria-expanded="false" aria-controls="emailListPanel" onclick="toggleFullEmailListDrawer(event)">
+                    <span class="email-filmstrip-more-btn__count" id="emailFilmstripTotalCount">全部 0 封</span>
+                    <span class="email-filmstrip-more-btn__sub" id="emailFilmstripFolderHint">收件箱 / 垃圾箱 ▾</span>
+                </button>
+            </div>
+
+            <!-- 邮件列表面板（点击「全部 N 封 ▾」或筛选时展开完整收件箱/垃圾箱列表） -->
             <section class="email-list-panel" id="emailListPanel" aria-label="邮件列表">
                 <div class="email-list-header">
                     <div class="email-list-header-top">
@@ -588,61 +668,65 @@
 
             <!-- 内嵌右侧邮件阅读窗格（桌面端常驻分栏，移动端滑出） -->
             <section class="email-detail-panel" id="emailDetailPanel" aria-label="邮件正文阅读">
-                <div class="email-detail-toolbar" id="emailDetailToolbar" style="display:none;">
-                    <button class="email-detail-action-btn email-detail-action-btn--back" id="emailDetailBackBtn" type="button"
-                        onclick="closeEmailDetailModal()" title="返回邮件列表" aria-label="返回邮件列表">
-                        <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14">
-                            <polyline points="15 18 9 12 15 6"></polyline>
-                        </svg>
-                        <span>返回</span>
-                    </button>
-                    <button class="fullscreen-btn email-detail-action-btn email-detail-action-btn--fullscreen" type="button"
-                        title="全屏阅读" aria-label="全屏阅读" onclick="openFullscreenEmail()">
-                        <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14">
-                            <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"></path>
-                        </svg>
-                        <span class="email-detail-action-btn__text">全屏</span>
-                    </button>
-                    <button class="raw-email-btn email-detail-action-btn email-detail-action-btn--raw" type="button"
-                        title="查看原始 MIME 源码" aria-label="显示邮件源" onclick="openRawEmailModal()">
-                        <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14">
-                            <polyline points="16 18 22 12 16 6"></polyline>
-                            <polyline points="8 6 2 12 8 18"></polyline>
-                        </svg>
-                        <span class="email-detail-action-btn__text">源码</span>
-                    </button>
-                    <label class="email-trust-toggle" title="信任并加载外部图片" aria-label="信任此邮件">
-                        <input type="checkbox" id="trustEmailCheckbox" onchange="toggleTrustMode(this)">
-                        <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14">
-                            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-                        </svg>
-                        <span>加载外链</span>
-                    </label>
-                    <div class="email-detail-toolbar-spacer"></div>
-                    <button class="batch-btn danger email-detail-action-btn email-detail-action-btn--delete" type="button"
-                        title="删除邮件 (Del)" aria-label="删除邮件" onclick="confirmDeleteCurrentEmail()">
-                        <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14">
-                            <polyline points="3 6 5 6 21 6"></polyline>
-                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-                        </svg>
-                        <span class="email-detail-action-btn__text">删除</span>
-                    </button>
-                </div>
-                <div id="emailDetail">
-                    <div class="empty-state email-detail-welcome">
-                        <div class="empty-state-icon-svg" aria-hidden="true">
-                            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-                                <path d="M22 13V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v12c0 1.1.9 2 2 2h8"></path>
-                                <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path>
-                                <path d="m16 19 2 2 4-4"></path>
+                <div id="emailOtpBannerSlot" class="email-otp-banner-slot" hidden></div>
+                <div class="email-detail-sheet">
+                    <div class="email-detail-toolbar" id="emailDetailToolbar" style="display:none;">
+                        <button class="email-detail-action-btn email-detail-action-btn--back" id="emailDetailBackBtn" type="button"
+                            onclick="closeEmailDetailModal()" title="返回邮件列表" aria-label="返回邮件列表">
+                            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14">
+                                <polyline points="15 18 9 12 15 6"></polyline>
                             </svg>
-                        </div>
-                        <div class="empty-state-title">选择一封邮件开始阅读</div>
-                        <div class="empty-state-shortcuts">
-                            <span><kbd>Ctrl K</kbd> 命令面板</span>
-                            <span><kbd>↑</kbd><kbd>↓</kbd> 切换邮件</span>
-                            <span><kbd>R</kbd> 刷新</span>
-                            <span><kbd>/</kbd> 搜邮件</span>
+                            <span>返回</span>
+                        </button>
+                        <div class="email-detail-toolbar-spacer"></div>
+                        <button class="fullscreen-btn email-detail-action-btn email-detail-action-btn--fullscreen" type="button"
+                            title="全屏阅读" aria-label="全屏阅读" onclick="openFullscreenEmail()">
+                            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14">
+                                <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"></path>
+                            </svg>
+                            <span class="email-detail-action-btn__text">全屏阅读</span>
+                        </button>
+                        <button class="raw-email-btn email-detail-action-btn email-detail-action-btn--raw" type="button"
+                            title="查看原始 MIME 源码" aria-label="显示邮件源" onclick="openRawEmailModal()">
+                            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14">
+                                <polyline points="16 18 22 12 16 6"></polyline>
+                                <polyline points="8 6 2 12 8 18"></polyline>
+                            </svg>
+                            <span class="email-detail-action-btn__text">MIME 源码</span>
+                        </button>
+                        <label class="email-trust-toggle" title="信任并加载外部图片" aria-label="信任此邮件">
+                            <input type="checkbox" id="trustEmailCheckbox" onchange="toggleTrustMode(this)">
+                            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14">
+                                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                            </svg>
+                            <span>加载外链</span>
+                        </label>
+                        <button class="batch-btn danger email-detail-action-btn email-detail-action-btn--delete" type="button"
+                            title="删除邮件 (Del)" aria-label="删除邮件" onclick="confirmDeleteCurrentEmail()">
+                            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14">
+                                <polyline points="3 6 5 6 21 6"></polyline>
+                                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                            </svg>
+                            <span class="email-detail-action-btn__text">删除</span>
+                        </button>
+                    </div>
+                    <div id="emailDetail">
+                        <div class="empty-state email-detail-welcome">
+                            <div class="empty-state-icon-svg" aria-hidden="true">
+                                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M22 13V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v12c0 1.1.9 2 2 2h8"></path>
+                                    <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path>
+                                    <path d="m16 19 2 2 4-4"></path>
+                                </svg>
+                            </div>
+                            <div class="empty-state-title">选择左侧邮箱，即刻展开水滴阅读台</div>
+                            <div class="empty-state-shortcuts">
+                                <span><kbd>Ctrl K</kbd> 命令面板</span>
+                                <span><kbd>G</kbd> 全部分组</span>
+                                <span><kbd>↑</kbd><kbd>↓</kbd> 切换邮件</span>
+                                <span><kbd>R</kbd> 刷新</span>
+                                <span><kbd>/</kbd> 搜邮件</span>
+                            </div>
                         </div>
                     </div>
                 </div>

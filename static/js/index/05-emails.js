@@ -208,6 +208,7 @@
             });
             updateEmailListHeader(methodLabel, currentEmails.length);
             renderEmailList(currentEmails);
+            maybeAutoOpenFirstDesktopEmail();
             scheduleEmailListLoadCheck(80);
         }
 
@@ -321,6 +322,7 @@
             cacheEmailListResponse(cacheKey, { ...data, emails: currentEmails }, method, methodLabel, { remoteMethod });
             updateEmailListHeader(methodLabel, currentEmails.length);
             renderEmailList(currentEmails);
+            maybeAutoOpenFirstDesktopEmail();
             scheduleEmailListLoadCheck(80);
             return mergedResult;
         }
@@ -981,11 +983,392 @@
         window.toggleEmailUnreadFilter = toggleEmailUnreadFilter;
         window.clearEmailListFilters = clearEmailListFilters;
 
+        let isFullEmailListDrawerOpen = false;
+        let passportVerifyInFlight = false;
+
+        function findCurrentAccountRecord() {
+            if (!currentAccount || isTempEmailGroup) {
+                return null;
+            }
+            const target = String(currentAccount).trim().toLowerCase();
+            if (Array.isArray(currentAccountListSource)) {
+                const direct = currentAccountListSource.find(acc => String(acc?.email || '').trim().toLowerCase() === target);
+                if (direct) return direct;
+            }
+            if (accountsCache && typeof accountsCache === 'object') {
+                for (const entry of Object.values(accountsCache)) {
+                    const list = Array.isArray(entry) ? entry : [];
+                    const found = list.find(acc => String(acc?.email || '').trim().toLowerCase() === target);
+                    if (found) return found;
+                }
+            }
+            return null;
+        }
+
+        function renderSelectedAccountPassportBar() {
+            const bar = document.getElementById('selectedAccountPassportBar');
+            const emailEl = document.getElementById('passportAccountEmail');
+            const verifyBtn = document.getElementById('passportQuickVerifyBtn');
+            const tagsWrap = document.getElementById('passportQuickTagsWrap');
+            if (!bar || !emailEl) {
+                return;
+            }
+
+            if (!currentAccount) {
+                bar.hidden = true;
+                return;
+            }
+
+            bar.hidden = false;
+            const isCfGlobal = currentMethod === 'cloudflare-admin';
+            const displayEmail = isCfGlobal
+                ? `Cloudflare所有邮件 · ${typeof currentCloudflareGlobalChannelName !== 'undefined' && currentCloudflareGlobalChannelName ? currentCloudflareGlobalChannelName : (typeof currentCloudflareGlobalChannelId !== 'undefined' ? currentCloudflareGlobalChannelId : '')}`
+                : (isTempEmailGroup ? `${currentAccount} (临时)` : currentAccount);
+            emailEl.textContent = displayEmail;
+            emailEl.title = displayEmail;
+
+            const accountRecord = findCurrentAccountRecord();
+            if (verifyBtn) {
+                verifyBtn.hidden = Boolean(isTempEmailGroup || isCfGlobal || !accountRecord?.id);
+                if (!passportVerifyInFlight) {
+                    verifyBtn.disabled = false;
+                    verifyBtn.textContent = '单号验活';
+                }
+            }
+
+            if (!tagsWrap) {
+                return;
+            }
+
+            if (isTempEmailGroup || isCfGlobal || !accountRecord?.id) {
+                tagsWrap.innerHTML = '';
+                return;
+            }
+
+            const boundTags = Array.isArray(accountRecord.tags) ? accountRecord.tags : [];
+            const boundIdSet = new Set(boundTags.map(tag => Number(tag.id)));
+            const globalTags = (typeof allTags !== 'undefined' && Array.isArray(allTags)) ? allTags : [];
+
+            const orderedTags = [
+                ...boundTags,
+                ...globalTags.filter(tag => !boundIdSet.has(Number(tag.id)))
+            ].slice(0, 4);
+
+            const pillsHtml = orderedTags.map(tag => {
+                const isBound = boundIdSet.has(Number(tag.id));
+                const dotColor = typeof sanitizeColor === 'function' ? sanitizeColor(tag.color, '#10b981') : '#10b981';
+                return `
+                    <button type="button"
+                        class="passport-tag-pill ${isBound ? 'is-bound' : ''}"
+                        style="--passport-tag-color: ${escapeHtml(dotColor)}"
+                        onclick="togglePassportQuickTag(${Number(accountRecord.id)}, ${Number(tag.id)}, ${isBound ? 'true' : 'false'})"
+                        title="${isBound ? `点击移除标签「${escapeHtml(tag.name)}」` : `点击一键绑定标签「${escapeHtml(tag.name)}」`}">
+                        ${isBound ? `<span class="passport-tag-check" aria-hidden="true">✓</span><span>${escapeHtml(tag.name)}</span>` : `<span>+ ${escapeHtml(tag.name)}</span>`}
+                    </button>
+                `;
+            }).join('');
+
+            const moreLabel = globalTags.length > orderedTags.length
+                ? `标签 (${globalTags.length})`
+                : '+ 管理标签';
+
+            tagsWrap.innerHTML = `
+                <span class="passport-tags-label">快捷标签：</span>
+                ${pillsHtml}
+                <button type="button" class="passport-tag-pill passport-tag-pill--manage" onclick="showTagManagementModal()" title="打开标签管理">
+                    ${escapeHtml(moreLabel)}
+                </button>
+            `;
+        }
+
+        function copySelectedPassportEmail() {
+            if (!currentAccount || currentMethod === 'cloudflare-admin') {
+                return;
+            }
+            copyEmail(currentAccount);
+        }
+
+        async function togglePassportQuickTag(accountId, tagId, currentlyBound) {
+            if (!accountId || !tagId) return;
+            const action = currentlyBound ? 'remove' : 'add';
+            try {
+                const response = await fetch('/api/accounts/tags', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        account_ids: [Number(accountId)],
+                        tag_id: Number(tagId),
+                        action
+                    })
+                });
+                const data = await response.json();
+                if (!response.ok || !data.success) {
+                    handleApiError(data, currentlyBound ? '移除标签失败' : '添加标签失败');
+                    return;
+                }
+                const record = findCurrentAccountRecord();
+                if (record) {
+                    const currentList = Array.isArray(record.tags) ? [...record.tags] : [];
+                    if (currentlyBound) {
+                        record.tags = currentList.filter(t => Number(t.id) !== Number(tagId));
+                    } else {
+                        const matched = (typeof allTags !== 'undefined' && Array.isArray(allTags))
+                            ? allTags.find(t => Number(t.id) === Number(tagId))
+                            : null;
+                        if (matched && !currentList.some(t => Number(t.id) === Number(tagId))) {
+                            record.tags = [...currentList, matched];
+                        }
+                    }
+                }
+                renderSelectedAccountPassportBar();
+                if (typeof invalidateAccountCaches === 'function') {
+                    invalidateAccountCaches();
+                }
+                if (typeof refreshVisibleAccountList === 'function') {
+                    void refreshVisibleAccountList(true);
+                }
+                showToast(currentlyBound ? '已移除标签' : '已绑定标签', 'success');
+            } catch (error) {
+                showToast(currentlyBound ? '移除标签失败' : '绑定标签失败', 'error');
+            }
+        }
+
+        async function quickVerifySelectedPassportAccount() {
+            if (passportVerifyInFlight) return;
+            const record = findCurrentAccountRecord();
+            if (!record?.id) {
+                showToast('当前账号不支持单号验活', 'warning');
+                return;
+            }
+            const verifyBtn = document.getElementById('passportQuickVerifyBtn');
+            passportVerifyInFlight = true;
+            if (verifyBtn) {
+                verifyBtn.disabled = true;
+                verifyBtn.textContent = '验活中...';
+            }
+            try {
+                const response = await fetch('/api/accounts/verify-selected', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ account_ids: [Number(record.id)], probe_imap: true })
+                });
+                const created = await response.json();
+                if (!created.success || !created.status_url) {
+                    handleApiError(created, '单号验活启动失败');
+                    return;
+                }
+                for (let attempt = 0; attempt < 75; attempt += 1) {
+                    await new Promise(resolve => setTimeout(resolve, 450));
+                    const statusResp = await fetch(created.status_url);
+                    const statusData = await statusResp.json();
+                    if (!statusData.success) {
+                        handleApiError(statusData, '读取验活结果失败');
+                        return;
+                    }
+                    if (['completed', 'stopped', 'failed'].includes(statusData.status)) {
+                        const item = Array.isArray(statusData.results) ? statusData.results[0] : null;
+                        const okStatuses = ['both_ok', 'graph_ok', 'imap_ok', 'oauth_ok', 'imap_password_ok', 'pop3_password_ok'];
+                        const isOk = item && okStatuses.includes(item.verify_status);
+                        showToast(
+                            isOk ? '单号验活通过：收件链路有效' : `单号验活未通过${item?.verify_error ? `：${item.verify_error}` : ''}`,
+                            isOk ? 'success' : 'warning'
+                        );
+                        if (typeof invalidateAccountCaches === 'function') {
+                            invalidateAccountCaches();
+                        }
+                        if (typeof refreshVisibleAccountList === 'function') {
+                            await refreshVisibleAccountList(true);
+                        }
+                        return;
+                    }
+                }
+                showToast('验活仍在后台执行，请稍后刷新查看状态', 'info');
+            } catch (error) {
+                showToast('单号验活失败，请检查网络', 'error');
+            } finally {
+                passportVerifyInFlight = false;
+                if (verifyBtn) {
+                    verifyBtn.disabled = false;
+                    verifyBtn.textContent = '单号验活';
+                }
+            }
+        }
+
+        function extractSenderShortName(rawFrom) {
+            const text = String(rawFrom || '').trim();
+            if (!text) return '未知发件人';
+            const angleMatch = text.match(/^"?([^"<]+)"?\s*<[^>]+>$/);
+            if (angleMatch && angleMatch[1].trim()) {
+                return angleMatch[1].trim();
+            }
+            return text.replace(/^<|>$/g, '').trim();
+        }
+
+        function syncFullEmailListDrawerUI() {
+            const panel = document.getElementById('emailListPanel');
+            const toggleBtn = document.getElementById('toggleFullEmailListBtn');
+            const folderHintEl = document.getElementById('emailFilmstripFolderHint');
+            const forceOpen = Boolean(selectedEmailIds.size > 0 || currentMethod === 'cloudflare-admin' || emailListSearchQuery || emailListUnreadOnly);
+            const effectiveOpen = isFullEmailListDrawerOpen || forceOpen;
+
+            if (panel) {
+                panel.classList.toggle('is-drawer-open', effectiveOpen);
+            }
+            if (toggleBtn) {
+                toggleBtn.classList.toggle('is-active', effectiveOpen);
+                toggleBtn.setAttribute('aria-expanded', effectiveOpen ? 'true' : 'false');
+            }
+            if (folderHintEl) {
+                const folderName = isTempEmailGroup
+                    ? '完整列表'
+                    : (currentFolder === 'all' ? '收件箱 / 垃圾箱' : getFolderDisplayName(currentFolder));
+                folderHintEl.textContent = `${folderName} ${effectiveOpen ? '▴' : '▾'}`;
+            }
+        }
+
+        function toggleFullEmailListDrawer(event) {
+            event?.stopPropagation();
+            isFullEmailListDrawerOpen = !isFullEmailListDrawerOpen;
+            syncFullEmailListDrawerUI();
+            if (isFullEmailListDrawerOpen) {
+                scheduleEmailListLoadCheck(60);
+            }
+        }
+
+        function openEmailFromFilmstrip(emailId, index) {
+            if (currentMethod === 'cloudflare-admin') {
+                getCloudflareGlobalMessageDetail(emailId, index);
+            } else if (isTempEmailGroup) {
+                getTempEmailDetail(emailId, index);
+            } else {
+                selectEmail(emailId, index);
+            }
+        }
+
+        function renderEmailFilmstrip(sourceEmails = currentEmails, filteredEmails = null) {
+            const bar = document.getElementById('emailFilmstripBar');
+            const grid = document.getElementById('emailFilmstripGrid');
+            const countEl = document.getElementById('emailFilmstripTotalCount');
+            if (!bar || !grid) {
+                return;
+            }
+
+            if (!currentAccount) {
+                bar.hidden = true;
+                syncFullEmailListDrawerUI();
+                return;
+            }
+
+            bar.hidden = false;
+            const totalList = Array.isArray(sourceEmails) ? sourceEmails : [];
+            const displayList = Array.isArray(filteredEmails) ? filteredEmails : getFilteredEmailList(totalList);
+
+            if (countEl) {
+                countEl.textContent = `全部 ${totalList.length}${hasMoreEmails && totalList.length > 0 ? '+' : ''} 封`;
+            }
+            syncFullEmailListDrawerUI();
+
+            if (!totalList.length) {
+                const isBusy = document.querySelector('.refresh-btn')?.classList.contains('spinning');
+                grid.innerHTML = `
+                    <div class="email-filmstrip-empty">
+                        <span>${isBusy ? '正在同步最新邮件...' : (isTempEmailGroup ? '暂无邮件 · 点击「刷新收件」拉取' : `${getFolderDisplayName(currentFolder)}暂无邮件`)}</span>
+                    </div>
+                `;
+                return;
+            }
+
+            const topThree = (displayList.length ? displayList : totalList).slice(0, 3);
+            grid.innerHTML = topThree.map(email => {
+                const sourceIdx = Math.max(0, totalList.indexOf(email));
+                const isActive = String(currentEmailId || '') === String(email.id || '');
+                const sender = extractSenderShortName(email.from);
+                const dateLabel = formatDate(email.date);
+                const otpCode = typeof extractVerificationCode === 'function'
+                    ? extractVerificationCode(email.subject, email.body_preview)
+                    : '';
+                const summary = email.subject || (email.body_preview || '').trim() || '无主题';
+                return `
+                    <button type="button"
+                        class="thread-lens ${isActive ? 'is-active' : ''} ${email.is_read === false ? 'is-unread' : ''}"
+                        data-filmstrip-email-id="${escapeHtml(String(email.id || ''))}"
+                        onclick="openEmailFromFilmstrip('${escapeJs(String(email.id || ''))}', ${sourceIdx})"
+                        title="${escapeHtml(`${sender} · ${summary}`)}">
+                        <div class="thread-lens__top">
+                            <span class="thread-lens__sender">
+                                ${email.is_read === false ? '<span class="thread-lens__dot" aria-hidden="true"></span>' : ''}
+                                <span>${escapeHtml(sender)}</span>
+                            </span>
+                            <span class="thread-lens__time">${escapeHtml(dateLabel)}</span>
+                        </div>
+                        <div class="thread-lens__subject">
+                            <span class="thread-lens__subject-text">${escapeHtml(summary)}</span>
+                            ${otpCode ? `<span class="thread-lens__otp">${escapeHtml(otpCode)}</span>` : ''}
+                        </div>
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function maybeAutoOpenFirstDesktopEmail() {
+            if (typeof isMobileLayout === 'function' && isMobileLayout()) {
+                return;
+            }
+            if (!currentAccount || currentEmailId || !Array.isArray(currentEmails) || currentEmails.length === 0) {
+                return;
+            }
+            const firstEmail = currentEmails[0];
+            if (!firstEmail || !firstEmail.id) {
+                return;
+            }
+            if (currentMethod === 'cloudflare-admin') {
+                getCloudflareGlobalMessageDetail(firstEmail.id, 0);
+            } else if (isTempEmailGroup) {
+                getTempEmailDetail(firstEmail.id, 0);
+            } else {
+                selectEmail(firstEmail.id, 0);
+            }
+        }
+
+        function clearEmailOtpBannerSlot() {
+            const slot = document.getElementById('emailOtpBannerSlot');
+            if (!slot) return;
+            slot.innerHTML = '';
+            slot.hidden = true;
+        }
+        window.clearEmailOtpBannerSlot = clearEmailOtpBannerSlot;
+
+        window.renderSelectedAccountPassportBar = renderSelectedAccountPassportBar;
+        window.copySelectedPassportEmail = copySelectedPassportEmail;
+        window.togglePassportQuickTag = togglePassportQuickTag;
+        window.quickVerifySelectedPassportAccount = quickVerifySelectedPassportAccount;
+        window.toggleFullEmailListDrawer = toggleFullEmailListDrawer;
+        window.openEmailFromFilmstrip = openEmailFromFilmstrip;
+        window.renderEmailFilmstrip = renderEmailFilmstrip;
+        window.maybeAutoOpenFirstDesktopEmail = maybeAutoOpenFirstDesktopEmail;
+
         function renderEmailList(emails) {
             const container = document.getElementById('emailList');
             const sourceEmails = Array.isArray(emails) ? emails : [];
             const filteredEmails = getFilteredEmailList(sourceEmails);
             syncEmailListFilterControls();
+
+            if (currentAccount && !String(currentAccount).startsWith('__') && typeof extractVerificationCode === 'function' && typeof setAccountLatestOtp === 'function') {
+                let latestOtp = '';
+                for (const item of sourceEmails) {
+                    const candidate = extractVerificationCode(item?.subject, item?.body_preview || item?.body || '');
+                    if (candidate) {
+                        latestOtp = candidate;
+                        break;
+                    }
+                }
+                if (latestOtp) {
+                    setAccountLatestOtp(currentAccount, latestOtp);
+                }
+            }
+
+            renderSelectedAccountPassportBar();
+            renderEmailFilmstrip(sourceEmails, filteredEmails);
 
             if (sourceEmails.length === 0) {
                 const emptyStateText = isTempEmailGroup
@@ -1515,6 +1898,7 @@
                     if (currentEmailDetail && deletedIds.has(String(currentEmailDetail.id))) {
                         currentEmailId = null;
                         currentEmailDetail = null;
+                        clearEmailOtpBannerSlot();
                         document.getElementById('emailDetail').innerHTML = `
                             <div class="empty-state">
                                 <div class="empty-state-icon">🗑️</div>
@@ -1714,6 +2098,9 @@
             document.querySelectorAll('.email-item').forEach((item, i) => {
                 item.classList.toggle('active', i === index);
             });
+            document.querySelectorAll('#emailFilmstripGrid .thread-lens').forEach(btn => {
+                btn.classList.toggle('is-active', btn.dataset.filmstripEmailId === String(messageId));
+            });
 
             // 重置信任模式
             const trustCheckbox = document.getElementById('trustEmailCheckbox');
@@ -1747,6 +2134,7 @@
             }
 
             // 加载邮件详情（若已有悬停/首封预加载请求在途，直接复用）
+            clearEmailOtpBannerSlot();
             const container = document.getElementById('emailDetail');
             container.innerHTML = '<div class="loading"><div class="loading-spinner"></div></div>';
 
@@ -1852,14 +2240,18 @@
             const detailOtpCode = typeof extractVerificationCode === 'function'
                 ? extractVerificationCode(email.subject, email.body || email.body_preview || '')
                 : '';
+            if (detailOtpCode && currentAccount && !String(currentAccount).startsWith('__') && typeof setAccountLatestOtp === 'function') {
+                setAccountLatestOtp(currentAccount, detailOtpCode);
+            }
+            const senderShort = extractSenderShortName(email.from);
             const otpBannerHtml = detailOtpCode
                 ? `
                 <div class="email-detail-otp-banner">
                     <div class="email-detail-otp-banner__info">
-                        <span class="email-detail-otp-banner__label">检测到验证码</span>
+                        <span class="email-detail-otp-banner__label">● 已识别一次性登录验证码${senderShort ? ` · 来自 ${escapeHtml(senderShort)}` : ''}</span>
                         <span class="email-detail-otp-banner__code">${escapeHtml(detailOtpCode)}</span>
                     </div>
-                    <button type="button" class="email-detail-otp-banner__btn" onclick="copyVerificationCode('${escapeJs(detailOtpCode)}', event)">复制验证码</button>
+                    <button type="button" class="email-detail-otp-banner__btn" onclick="copyVerificationCode('${escapeJs(detailOtpCode)}', event)">一键复制验证码</button>
                 </div>
                 `
                 : '';
@@ -1868,7 +2260,6 @@
                 ? `
                 <div class="email-detail-header email-detail-header--compact">
                     <div class="email-detail-subject">${escapeHtml(email.subject || '无主题')}</div>
-                    ${otpBannerHtml}
                     <div class="email-detail-meta-inline">
                         <span class="email-detail-meta-inline__from">${escapeHtml(email.from || '未知发件人')}</span>
                         <span class="email-detail-meta-inline__dot"></span>
@@ -1885,19 +2276,37 @@
                 : `
                 <div class="email-detail-header">
                     <div class="email-detail-subject">${escapeHtml(email.subject || '无主题')}</div>
-                    ${otpBannerHtml}
-                    <div class="email-detail-meta">
-                        ${detailMetaRows}
+                    <div class="email-detail-meta-strip">
+                        <span>发件人：<strong>${escapeHtml(email.from || '-')}</strong></span>
+                        <span class="email-detail-meta-strip__sep">·</span>
+                        <span>收件账号：<strong>${escapeHtml(email.to || currentAccount || '-')}</strong></span>
+                        <span class="email-detail-meta-strip__sep">·</span>
+                        <span>${escapeHtml(formatDate(email.date))}</span>
                     </div>
+                    ${email.cc ? `<div class="email-detail-meta">${detailMetaRows}</div>` : ''}
                 </div>
                 `;
 
+            const otpSlot = document.getElementById('emailOtpBannerSlot');
+            if (otpSlot) {
+                if (otpBannerHtml) {
+                    otpSlot.innerHTML = otpBannerHtml;
+                    otpSlot.hidden = false;
+                } else {
+                    otpSlot.innerHTML = '';
+                    otpSlot.hidden = true;
+                }
+            }
+
             container.innerHTML = `
                 <div class="email-detail-container">
-                    ${detailHeader}
-                    <div class="email-detail-body">
-                        ${renderAttachmentSection(email)}
-                        ${bodyContent}
+                    ${!otpSlot ? otpBannerHtml : ''}
+                    <div class="email-detail-paper">
+                        ${detailHeader}
+                        <div class="email-detail-body">
+                            ${renderAttachmentSection(email)}
+                            ${bodyContent}
+                        </div>
                     </div>
                 </div>
             `;

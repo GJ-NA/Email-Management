@@ -54,6 +54,12 @@
                 document.getElementById('emailCount').textContent = '';
                 document.getElementById('methodTag').style.display = 'none';
                 currentEmails = [];
+                if (typeof renderSelectedAccountPassportBar === 'function') {
+                    renderSelectedAccountPassportBar();
+                }
+                if (typeof renderEmailFilmstrip === 'function') {
+                    renderEmailFilmstrip([]);
+                }
             }
 
             document.getElementById('emailDetail').innerHTML = `
@@ -63,6 +69,9 @@
                 </div>
             `;
             document.getElementById('emailDetailToolbar').style.display = 'none';
+            if (typeof clearEmailOtpBannerSlot === 'function') {
+                clearEmailOtpBannerSlot();
+            }
 
             // 首次进入未命中缓存时才自动加载
             if (!cache) {

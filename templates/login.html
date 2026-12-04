@@ -17,46 +17,91 @@
     <style>
         :root {
             color-scheme: light;
-            --bg: #f4f6fa;
-            --card: #ffffff;
-            --border: #e2e8f0;
-            --text: #0f172a;
-            --muted: #64748b;
-            --input-bg: #ffffff;
-            --accent: #2563eb;
-            --accent-hover: #1d4ed8;
-            --primary: #2563eb;
-            --primary-hover: #1d4ed8;
-            --primary-text: #ffffff;
-            --ring: rgba(37, 99, 235, 0.2);
-            --shadow: 0 12px 32px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
-            --danger-bg: #fef2f2;
-            --danger-border: #fecaca;
-            --danger-text: #dc2626;
+            --canvas: #f3f7fc;
+            --wave-a1: #38bdf8;
+            --wave-a2: #60a5fa;
+            --wave-b1: #93c5fd;
+            --wave-b2: #bfdbfe;
+            --wave-pop: #fb923c;
+            --caustic: rgba(255, 255, 255, 0.92);
+
+            --card-bg: linear-gradient(140deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.32) 55%, rgba(255, 255, 255, 0.44) 100%);
+            --card-border: rgba(255, 255, 255, 0.88);
+            --card-shadow:
+                inset 0 1.5px 1px rgba(255, 255, 255, 0.98),
+                inset 1px 0 1px rgba(255, 255, 255, 0.82),
+                0 24px 56px -16px rgba(15, 23, 42, 0.10),
+                0 2px 8px rgba(15, 23, 42, 0.03);
+
+            --logo-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.88), rgba(224, 242, 254, 0.58));
+            --logo-ink: #0284c7;
+            --logo-border: rgba(255, 255, 255, 0.98);
+            --logo-shadow: inset 0 1.5px 0 #ffffff, 0 6px 14px -3px rgba(2, 132, 199, 0.14);
+
+            --text: #0c1829;
+            --muted: #4b607d;
+            --input-bg: rgba(255, 255, 255, 0.64);
+            --input-focus-bg: rgba(255, 255, 255, 0.90);
+            --border: rgba(255, 255, 255, 0.88);
+            --accent: #0284c7;
+            --ring: rgba(2, 132, 199, 0.22);
+
+            --cta-bg: linear-gradient(135deg, rgba(255, 115, 82, 0.20) 0%, rgba(251, 146, 60, 0.14) 100%);
+            --cta-hover: linear-gradient(135deg, rgba(255, 115, 82, 0.28) 0%, rgba(251, 146, 60, 0.20) 100%);
+            --cta-ink: #b83214;
+            --cta-border: rgba(255, 122, 90, 0.44);
+            --cta-shadow: inset 0 1.5px 0.5px rgba(255, 255, 255, 0.92), 0 8px 20px -6px rgba(234, 88, 12, 0.16);
+
+            --option-bg: #ffffff;
+            --danger-bg: rgba(254, 226, 226, 0.72);
+            --danger-border: rgba(248, 113, 113, 0.45);
+            --danger-text: #b91c1c;
         }
         :root[data-theme="dark"] {
             color-scheme: dark;
-            --bg: #090b10;
-            --card: #11141d;
-            --border: #222838;
+            --canvas: #080d17;
+            --wave-a1: #0284c7;
+            --wave-a2: #1d4ed8;
+            --wave-b1: #0369a1;
+            --wave-b2: #1e3a8a;
+            --wave-pop: #ea580c;
+            --caustic: rgba(125, 211, 252, 0.18);
+
+            --card-bg: linear-gradient(140deg, rgba(19, 28, 46, 0.74) 0%, rgba(12, 19, 34, 0.56) 100%);
+            --card-border: rgba(255, 255, 255, 0.14);
+            --card-shadow:
+                inset 0 1px 0 rgba(255, 255, 255, 0.16),
+                0 28px 64px -14px rgba(0, 0, 0, 0.65);
+
+            --logo-bg: linear-gradient(145deg, rgba(56, 189, 248, 0.22), rgba(30, 41, 59, 0.68));
+            --logo-ink: #38bdf8;
+            --logo-border: rgba(125, 211, 252, 0.36);
+            --logo-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.20), 0 6px 14px rgba(0, 0, 0, 0.40);
+
             --text: #f8fafc;
-            --muted: #94a3b8;
-            --input-bg: #0d1017;
-            --accent: #3b82f6;
-            --accent-hover: #2563eb;
-            --primary: #2563eb;
-            --primary-hover: #1d4ed8;
-            --primary-text: #ffffff;
-            --ring: rgba(96, 165, 250, 0.28);
-            --shadow: 0 20px 52px rgba(0, 0, 0, 0.55);
-            --danger-bg: rgba(239, 68, 68, 0.14);
-            --danger-border: rgba(239, 68, 68, 0.34);
-            --danger-text: #f87171;
+            --muted: #9eb0c9;
+            --input-bg: rgba(15, 23, 42, 0.58);
+            --input-focus-bg: rgba(19, 28, 46, 0.88);
+            --border: rgba(255, 255, 255, 0.14);
+            --accent: #38bdf8;
+            --ring: rgba(56, 189, 248, 0.28);
+
+            --cta-bg: linear-gradient(135deg, rgba(251, 146, 60, 0.24) 0%, rgba(234, 88, 12, 0.16) 100%);
+            --cta-hover: linear-gradient(135deg, rgba(251, 146, 60, 0.32) 0%, rgba(234, 88, 12, 0.24) 100%);
+            --cta-ink: #fdba74;
+            --cta-border: rgba(251, 146, 60, 0.44);
+            --cta-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.20), 0 8px 22px -6px rgba(0, 0, 0, 0.48);
+
+            --option-bg: #131c2e;
+            --danger-bg: rgba(239, 68, 68, 0.16);
+            --danger-border: rgba(248, 113, 113, 0.35);
+            --danger-text: #fca5a5;
         }
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
-            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Roboto, sans-serif;
-            background: var(--bg);
+            position: relative;
+            font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+            background: var(--canvas);
             color: var(--text);
             line-height: 1.5;
             min-height: 100vh;
@@ -64,15 +109,32 @@
             align-items: center;
             justify-content: center;
             padding: 24px;
+            overflow: hidden;
             -webkit-font-smoothing: antialiased;
         }
+        .login-silk-stage {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            pointer-events: none;
+            overflow: hidden;
+        }
+        .login-silk-stage svg {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
         .login-container {
-            background: var(--card);
-            border: 1px solid var(--border);
-            border-radius: 14px;
-            box-shadow: var(--shadow);
-            padding: 36px 34px;
-            width: 392px;
+            position: relative;
+            z-index: 2;
+            background: var(--card-bg);
+            -webkit-backdrop-filter: blur(26px) saturate(185%);
+            backdrop-filter: blur(26px) saturate(185%);
+            border: 1px solid var(--card-border);
+            border-radius: 26px;
+            box-shadow: var(--card-shadow);
+            padding: 38px 34px 34px;
+            width: 400px;
             max-width: 100%;
         }
         .login-header {
@@ -80,33 +142,35 @@
             margin-bottom: 26px;
         }
         .login-logo {
-            width: 46px;
-            height: 46px;
+            width: 48px;
+            height: 48px;
             margin: 0 auto 14px;
-            border-radius: 11px;
-            background: var(--accent);
-            color: #ffffff;
+            border-radius: 14px;
+            background: var(--logo-bg);
+            color: var(--logo-ink);
+            border: 1px solid var(--logo-border);
+            box-shadow: var(--logo-shadow);
             display: flex;
             align-items: center;
             justify-content: center;
         }
-        .login-logo svg { width: 24px; height: 24px; }
+        .login-logo svg { width: 23px; height: 23px; }
         .login-title {
             font-size: 20px;
-            font-weight: 600;
+            font-weight: 700;
             letter-spacing: -0.02em;
             color: var(--text);
         }
         .login-subtitle {
             font-size: 13px;
             color: var(--muted);
-            margin-top: 6px;
+            margin-top: 5px;
         }
         .form-group { margin-bottom: 18px; }
         .form-label {
             display: block;
-            font-size: 13px;
-            font-weight: 500;
+            font-size: 12.5px;
+            font-weight: 600;
             color: var(--text);
             margin-bottom: 6px;
         }
@@ -118,9 +182,10 @@
             background: var(--input-bg);
             color: var(--text);
             border: 1px solid var(--border);
-            border-radius: 10px;
+            border-radius: 13px;
             font-size: 14px;
-            transition: border-color 0.15s, box-shadow 0.15s;
+            box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.03);
+            transition: border-color 0.15s, background-color 0.15s, box-shadow 0.15s;
         }
         .form-input--password { padding-right: 42px; }
         .form-input--select {
@@ -129,11 +194,12 @@
             cursor: pointer;
         }
         .form-input--select option {
-            background: var(--card);
+            background: var(--option-bg);
             color: var(--text);
         }
         .form-input:focus {
             outline: none;
+            background: var(--input-focus-bg);
             border-color: var(--accent);
             box-shadow: 0 0 0 3px var(--ring);
         }
@@ -141,17 +207,21 @@
             position: fixed;
             top: 18px;
             right: 18px;
-            width: 36px;
-            height: 36px;
-            border-radius: 10px;
-            border: 1px solid var(--border);
-            background: var(--card);
+            z-index: 5;
+            width: 38px;
+            height: 38px;
+            border-radius: 999px;
+            border: 1px solid var(--card-border);
+            background: var(--card-bg);
+            -webkit-backdrop-filter: blur(18px) saturate(180%);
+            backdrop-filter: blur(18px) saturate(180%);
+            box-shadow: var(--logo-shadow);
             color: var(--muted);
             cursor: pointer;
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            transition: border-color 0.15s, color 0.15s, background-color 0.15s;
+            transition: border-color 0.15s, color 0.15s, transform 0.12s;
         }
         .login-theme-btn:hover {
             color: var(--text);
@@ -181,7 +251,7 @@
             width: 28px;
             height: 28px;
             border: none;
-            border-radius: 6px;
+            border-radius: 8px;
             background: transparent;
             color: var(--muted);
             cursor: pointer;
@@ -192,26 +262,29 @@
         .toggle-pw-btn:hover { color: var(--text); }
         .login-btn {
             width: 100%;
-            height: 42px;
+            height: 43px;
             margin-top: 6px;
-            background: var(--primary);
-            color: var(--primary-text);
-            border: none;
-            border-radius: 10px;
+            background: var(--cta-bg);
+            color: var(--cta-ink);
+            border: 1px solid var(--cta-border);
+            box-shadow: var(--cta-shadow);
+            -webkit-backdrop-filter: blur(16px) saturate(180%);
+            backdrop-filter: blur(16px) saturate(180%);
+            border-radius: 999px;
             font-size: 14px;
-            font-weight: 600;
+            font-weight: 680;
             cursor: pointer;
-            transition: background-color 0.15s, transform 0.1s;
+            transition: background 0.15s, transform 0.1s;
         }
-        .login-btn:hover { background: var(--primary-hover); }
-        .login-btn:active { transform: scale(0.99); }
+        .login-btn:hover { background: var(--cta-hover); }
+        .login-btn:active { transform: scale(0.985); }
         .login-btn:disabled { opacity: 0.6; cursor: not-allowed; }
         .error-message {
             background: var(--danger-bg);
             border: 1px solid var(--danger-border);
             color: var(--danger-text);
             padding: 10px 14px;
-            border-radius: 10px;
+            border-radius: 12px;
             font-size: 13px;
             margin-bottom: 18px;
             display: none;
@@ -220,6 +293,35 @@
     </style>
 </head>
 <body>
+    <div class="login-silk-stage" aria-hidden="true">
+        <svg viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">
+            <defs>
+                <linearGradient id="loginRibA" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" style="stop-color:var(--wave-a1);stop-opacity:0.42"></stop>
+                    <stop offset="55%" style="stop-color:var(--wave-a2);stop-opacity:0.24"></stop>
+                    <stop offset="100%" style="stop-color:#ffffff;stop-opacity:0"></stop>
+                </linearGradient>
+                <linearGradient id="loginRibB" x1="100%" y1="100%" x2="0%" y2="0%">
+                    <stop offset="0%" style="stop-color:var(--wave-b1);stop-opacity:0.32"></stop>
+                    <stop offset="60%" style="stop-color:var(--wave-b2);stop-opacity:0.16"></stop>
+                    <stop offset="100%" style="stop-color:#ffffff;stop-opacity:0"></stop>
+                </linearGradient>
+                <radialGradient id="loginOrb" cx="50%" cy="50%" r="50%">
+                    <stop offset="0%" style="stop-color:var(--wave-pop);stop-opacity:0.20"></stop>
+                    <stop offset="70%" style="stop-color:var(--wave-pop);stop-opacity:0.05"></stop>
+                    <stop offset="100%" style="stop-color:var(--wave-pop);stop-opacity:0"></stop>
+                </radialGradient>
+                <filter id="loginBlur" x="-10%" y="-10%" width="120%" height="120%">
+                    <feGaussianBlur stdDeviation="8"></feGaussianBlur>
+                </filter>
+            </defs>
+            <path filter="url(#loginBlur)" fill="url(#loginRibA)" d="M-80,110 C220,130 420,350 760,360 C1040,368 1190,260 1490,340 L1490,540 C1150,450 930,555 610,505 C310,458 110,295 -80,315 Z"></path>
+            <path filter="url(#loginBlur)" fill="url(#loginRibB)" d="M260,720 C620,570 960,750 1500,510 L1500,920 L180,920 Z"></path>
+            <circle cx="960" cy="390" r="210" fill="url(#loginOrb)"></circle>
+            <path fill="none" style="stroke:var(--caustic)" stroke-width="2.2" d="M-60,300 C250,275 490,460 850,415 C1120,382 1280,295 1500,365"></path>
+        </svg>
+    </div>
+
     <button type="button" class="login-theme-btn" id="themeToggleBtn" onclick="toggleLoginTheme()" title="切换深浅主题" aria-label="切换深浅主题">
         <svg class="theme-icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="4"></circle>

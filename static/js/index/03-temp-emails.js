@@ -551,8 +551,18 @@
                 </div>
             `;
             document.getElementById('emailDetailToolbar').style.display = 'none';
+            if (typeof clearEmailOtpBannerSlot === 'function') {
+                clearEmailOtpBannerSlot();
+            }
             document.getElementById('emailCount').textContent = '';
             document.getElementById('methodTag').style.display = 'none';
+            currentEmails = [];
+            if (typeof renderSelectedAccountPassportBar === 'function') {
+                renderSelectedAccountPassportBar();
+            }
+            if (typeof renderEmailFilmstrip === 'function') {
+                renderEmailFilmstrip([]);
+            }
         }
 
         function getCloudflareGlobalAddressFilter() {
@@ -621,12 +631,21 @@
                 </div>
             `;
             document.getElementById('emailDetailToolbar').style.display = 'none';
+            if (typeof clearEmailOtpBannerSlot === 'function') {
+                clearEmailOtpBannerSlot();
+            }
             document.getElementById('emailCount').textContent = '';
             const methodTag = document.getElementById('methodTag');
             methodTag.textContent = `Cloudflare 全部 · ${currentCloudflareGlobalChannelName || currentCloudflareGlobalChannelId}`;
             methodTag.style.display = 'inline';
             methodTag.style.backgroundColor = '#f48120';
             methodTag.style.color = 'white';
+            if (typeof renderSelectedAccountPassportBar === 'function') {
+                renderSelectedAccountPassportBar();
+            }
+            if (typeof renderEmailFilmstrip === 'function') {
+                renderEmailFilmstrip([]);
+            }
         }
 
         function applyCloudflareGlobalFilter() {
@@ -663,6 +682,12 @@
             methodTag.style.display = 'inline';
             methodTag.style.backgroundColor = '#f48120';
             methodTag.style.color = 'white';
+            if (typeof renderSelectedAccountPassportBar === 'function') {
+                renderSelectedAccountPassportBar();
+            }
+            if (typeof renderEmailFilmstrip === 'function') {
+                renderEmailFilmstrip([]);
+            }
         }
 
         async function fetchCloudflareGlobalMessagesPage(offset = 0) {
@@ -793,6 +818,9 @@
             document.querySelectorAll('.email-item').forEach((item, i) => {
                 item.classList.toggle('active', i === index);
             });
+            document.querySelectorAll('#emailFilmstripGrid .thread-lens').forEach(btn => {
+                btn.classList.toggle('is-active', btn.dataset.filmstripEmailId === String(messageId));
+            });
 
             document.getElementById('emailDetailToolbar').style.display = 'flex';
             const deleteBtn = document.querySelector('#emailDetailToolbar .batch-btn.danger');
@@ -831,6 +859,9 @@
                         document.getElementById('emailList').innerHTML = renderEmptyStateMarkup('📭', '收件箱为空');
                         document.getElementById('emailDetail').innerHTML = renderEmptyStateMarkup('mail', '选择一封邮件查看详情');
                         document.getElementById('emailDetailToolbar').style.display = 'none';
+            if (typeof clearEmailOtpBannerSlot === 'function') {
+                clearEmailOtpBannerSlot();
+            }
                     }
                 } else {
                     handleApiError(data, '清空临时邮箱失败');
@@ -917,6 +948,9 @@
                     document.getElementById('emailCount').textContent = `(${data.count})`;
 
                     renderEmailList(data.emails);
+                    if (typeof maybeAutoOpenFirstDesktopEmail === 'function') {
+                        maybeAutoOpenFirstDesktopEmail();
+                    }
                 } else {
                     handleApiError(data, '加载临时邮件失败');
                     container.innerHTML = renderEmptyStateMarkup('⚠️', data.error && data.error.message ? data.error.message : '加载失败', {
@@ -944,6 +978,9 @@
             currentEmailId = messageId;
             document.querySelectorAll('.email-item').forEach((item, i) => {
                 item.classList.toggle('active', i === index);
+            });
+            document.querySelectorAll('#emailFilmstripGrid .thread-lens').forEach(btn => {
+                btn.classList.toggle('is-active', btn.dataset.filmstripEmailId === String(messageId));
             });
 
             document.getElementById('emailDetailToolbar').style.display = 'flex';

@@ -12,10 +12,12 @@
         const EMAIL_LIST_WIDTH_MIN = 280;
         const ACCOUNT_PANEL_WIDTH_STORAGE_KEY = 'outlook_account_panel_width';
         const ACCOUNT_PANEL_WIDTH_MIN = 340;
-        const ACCOUNT_PANEL_WIDTH_DEFAULT = ACCOUNT_PANEL_WIDTH_MIN;
+        const ACCOUNT_PANEL_WIDTH_DEFAULT = 408;
         const ACCOUNT_PANEL_WIDTH_MAX = 620;
         let accountPanelWidth = ACCOUNT_PANEL_WIDTH_DEFAULT;
         let accountPanelResizeState = null;
+        const accountLatestOtpMap = new Map();
+        window.accountLatestOtpMap = accountLatestOtpMap;
         let groups = [];
         let accountsCache = {}; // 缓存各分组的邮箱列表
         let currentAccountListSource = []; // 当前账号列表的原始数据源（分组或搜索结果）
@@ -169,11 +171,10 @@
             const mainContainer = document.querySelector('.main-container');
             const groupPanel = document.getElementById('groupPanel');
             const availableWidth = Number(mainContainer?.getBoundingClientRect().width || window.innerWidth || 0);
-            const groupWidth = Number(groupPanel?.getBoundingClientRect().width || 0);
+            const groupIsFloating = groupPanel ? getComputedStyle(groupPanel).position === 'fixed' || getComputedStyle(groupPanel).position === 'absolute' : true;
+            const groupWidth = groupIsFloating ? 0 : Number(groupPanel?.getBoundingClientRect().width || 0);
             const resizerWidth = Number(document.getElementById('accountPanelResizer')?.getBoundingClientRect().width || 8);
-            const minContentWidth = isEmailDetailOpen
-                ? EMAIL_LIST_WIDTH_MIN + 8 + 320
-                : 320;
+            const minContentWidth = 440;
             const maxByLayout = availableWidth > 0
                 ? Math.max(ACCOUNT_PANEL_WIDTH_MIN, availableWidth - groupWidth - resizerWidth - minContentWidth)
                 : ACCOUNT_PANEL_WIDTH_MAX;
@@ -610,6 +611,9 @@
             }
 
             renderEmailList(currentEmails);
+            if (typeof maybeAutoOpenFirstDesktopEmail === 'function') {
+                maybeAutoOpenFirstDesktopEmail();
+            }
             if (scheduleLoadCheck) {
                 scheduleEmailListLoadCheck(0);
             }
@@ -912,6 +916,12 @@
             if (!event.target.closest('.navbar-actions')) {
                 closeNavbarActionsMenu();
             }
+            if (typeof closeAllGroupsPopover === 'function'
+                && !isMobileLayout()
+                && !event.target.closest('#groupPanel')
+                && !event.target.closest('#allGroupsPopoverBtn')) {
+                closeAllGroupsPopover();
+            }
         }
 
         function showMobileEmailDetail() {
@@ -1159,11 +1169,14 @@
             });
             document.addEventListener('keydown', function (event) {
                 if (event.key === 'Escape') {
-                            if (typeof closeAccountFilterMenu === 'function') {
+                    if (typeof closeAccountFilterMenu === 'function') {
                         closeAccountFilterMenu();
                     }
                     if (typeof closeAccountBatchMenu === 'function') {
                         closeAccountBatchMenu();
+                    }
+                    if (typeof closeAllGroupsPopover === 'function') {
+                        closeAllGroupsPopover();
                     }
                 }
             });
@@ -1531,6 +1544,9 @@
                 </div>
             `;
             document.getElementById('emailDetailToolbar').style.display = 'none';
+            if (typeof clearEmailOtpBannerSlot === 'function') {
+                clearEmailOtpBannerSlot();
+            }
 
             // 切换文件夹后自动刷新对应列表
             if (currentAccount && !isTempEmailGroup && !cache) {
@@ -2119,29 +2135,53 @@ ${details}
             idBadgeEl.style.display = 'none';
         }
 
+        function getAccountLatestOtp(email) {
+            const key = String(email || '').trim().toLowerCase();
+            if (!key) return '';
+            return accountLatestOtpMap.get(key) || '';
+        }
+
+        function renderAccountInlineOtpPill(email) {
+            const code = getAccountLatestOtp(email);
+            if (!code) return '';
+            return `<button type="button" class="account-inline-otp-pill" onclick="event.stopPropagation(); copyVerificationCode('${escapeJs(code)}', event)" title="点击一键复制最新验证码 ${escapeHtml(code)}"><code>${escapeHtml(code)}</code><span>复制</span></button>`;
+        }
+
+        function setAccountLatestOtp(email, code) {
+            const key = String(email || '').trim().toLowerCase();
+            const normalizedCode = String(code || '').trim();
+            if (!key) return;
+            if (normalizedCode) {
+                accountLatestOtpMap.set(key, normalizedCode);
+            } else {
+                accountLatestOtpMap.delete(key);
+            }
+            document.querySelectorAll('.account-item[data-account-email-key]').forEach(item => {
+                if (item.dataset.accountEmailKey === key) {
+                    const slot = item.querySelector('.account-inline-otp-slot');
+                    if (slot) {
+                        slot.innerHTML = renderAccountInlineOtpPill(key);
+                    }
+                }
+            });
+        }
+
+        window.getAccountLatestOtp = getAccountLatestOtp;
+        window.renderAccountInlineOtpPill = renderAccountInlineOtpPill;
+        window.setAccountLatestOtp = setAccountLatestOtp;
+
         // ------------------ 折叠分组栏 & 极简模式 ------------------
         function initGroupPanelCollapseState() {
-            const isCollapsed = localStorage.getItem('outlook_group_panel_collapsed') === 'true';
-            document.body.classList.toggle('group-panel-collapsed', isCollapsed);
-
             const collapseBtn = document.getElementById('collapseGroupPanelBtn');
             const expandBtn = document.getElementById('expandGroupPanelBtn');
-            if (collapseBtn) collapseBtn.setAttribute('aria-expanded', !isCollapsed);
-            if (expandBtn) expandBtn.setAttribute('aria-expanded', isCollapsed);
+            if (collapseBtn) collapseBtn.setAttribute('aria-expanded', 'false');
+            if (expandBtn) expandBtn.setAttribute('aria-expanded', 'false');
         }
 
         function toggleGroupPanelCollapse() {
-            const isCollapsed = !document.body.classList.contains('group-panel-collapsed');
-            document.body.classList.toggle('group-panel-collapsed', isCollapsed);
-            localStorage.setItem('outlook_group_panel_collapsed', String(isCollapsed));
-
-            const collapseBtn = document.getElementById('collapseGroupPanelBtn');
-            const expandBtn = document.getElementById('expandGroupPanelBtn');
-            if (collapseBtn) collapseBtn.setAttribute('aria-expanded', !isCollapsed);
-            if (expandBtn) expandBtn.setAttribute('aria-expanded', isCollapsed);
-
-            if (typeof syncResponsiveUI === 'function') {
-                syncResponsiveUI();
+            if (typeof toggleAllGroupsPopover === 'function') {
+                toggleAllGroupsPopover();
+                return;
             }
         }
 

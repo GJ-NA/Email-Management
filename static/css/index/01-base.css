@@ -1,37 +1,92 @@
         :root {
-            /* ui-ux-pro-max: Flat Swiss High-Density Workbench (Light) */
-            --skin-app-bg: #f4f6fa;
-            --skin-surface: #ffffff;
-            --skin-surface-muted: #f8fafc;
-            --skin-surface-soft: #f1f5f9;
-            --skin-surface-hover: #eef2f7;
-            --skin-surface-active: #eff6ff;
-            --skin-border: #e2e8f0;
-            --skin-border-strong: #cbd5e1;
-            --skin-text: #0f172a;
-            --skin-text-muted: #475569;
-            --skin-text-soft: #64748b;
-            --skin-primary: #0f172a;
+            /* 极昼冰晶液态玻璃 + 微透暖晶薄片体系 (Light) */
+            --lg-canvas: #f3f7fc;
+            --lg-wave-a1: #38bdf8;
+            --lg-wave-a2: #60a5fa;
+            --lg-wave-b1: #93c5fd;
+            --lg-wave-b2: #bfdbfe;
+            --lg-wave-pop: #fb923c;
+            --lg-caustic-main: rgba(255, 255, 255, 0.92);
+            --lg-caustic-sub: rgba(255, 255, 255, 0.84);
+
+            --lg-glass-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.40) 0%, rgba(255, 255, 255, 0.20) 50%, rgba(255, 255, 255, 0.32) 100%);
+            --lg-glass-border: rgba(255, 255, 255, 0.80);
+            --lg-glass-shadow:
+                inset 0 1.5px 1px rgba(255, 255, 255, 0.98),
+                inset 1.5px 0 1px rgba(255, 255, 255, 0.82),
+                inset -1px -1.5px 3px rgba(255, 255, 255, 0.70),
+                0 14px 34px -12px rgba(15, 23, 42, 0.07),
+                0 2px 6px rgba(15, 23, 42, 0.025);
+
+            --lg-lens-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.54) 0%, rgba(255, 255, 255, 0.28) 100%);
+            --lg-lens-border: rgba(255, 255, 255, 0.84);
+            --lg-lens-shadow:
+                inset 0 1.5px 0.5px rgba(255, 255, 255, 0.96),
+                inset 0 -1px 2px rgba(255, 255, 255, 0.58),
+                0 6px 18px -6px rgba(15, 23, 42, 0.05);
+
+            --lg-popover-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.88) 0%, rgba(246, 250, 255, 0.78) 100%);
+            --lg-popover-border: rgba(255, 255, 255, 0.95);
+            --lg-popover-shadow:
+                inset 0 1.5px 0 #ffffff,
+                0 22px 48px -12px rgba(15, 23, 42, 0.16),
+                0 0 0 1px rgba(15, 23, 42, 0.05);
+
+            --lg-logo-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.86), rgba(224, 242, 254, 0.56));
+            --lg-logo-ink: #0284c7;
+            --lg-logo-border: rgba(255, 255, 255, 0.96);
+            --lg-logo-shadow: inset 0 1.5px 0 #ffffff, 0 4px 10px -2px rgba(2, 132, 199, 0.12);
+
+            --lg-tab-active-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0.72) 100%);
+            --lg-tab-active-ink: #0c1829;
+            --lg-tab-active-border: #ffffff;
+            --lg-tab-active-shadow: inset 0 1.5px 0 #ffffff, 0 0 0 1px rgba(14, 165, 233, 0.22), 0 6px 16px -4px rgba(15, 23, 42, 0.09);
+
+            --lg-cta-bg: linear-gradient(135deg, rgba(255, 115, 82, 0.18) 0%, rgba(251, 146, 60, 0.12) 100%);
+            --lg-cta-bg-hover: linear-gradient(135deg, rgba(255, 115, 82, 0.25) 0%, rgba(251, 146, 60, 0.18) 100%);
+            --lg-cta-ink: #b83214;
+            --lg-cta-border: rgba(255, 122, 90, 0.42);
+            --lg-cta-shadow: inset 0 1.5px 0.5px rgba(255, 255, 255, 0.92), 0 6px 16px -4px rgba(234, 88, 12, 0.14);
+
+            --lg-otp-mini-bg: rgba(255, 102, 68, 0.12);
+            --lg-otp-mini-ink: #c23010;
+            --lg-otp-mini-rim: rgba(255, 102, 68, 0.28);
+            --lg-otp-lens-tint: linear-gradient(120deg, rgba(56, 189, 248, 0.14) 0%, rgba(255, 255, 255, 0.34) 58%, rgba(251, 146, 60, 0.12) 100%);
+            --lg-letter-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.68) 0%, rgba(255, 255, 255, 0.46) 100%);
+
+            /* 兼容现有组件语义变量 */
+            --skin-app-bg: #f3f7fc;
+            --skin-surface: rgba(255, 255, 255, 0.72);
+            --skin-surface-muted: rgba(255, 255, 255, 0.42);
+            --skin-surface-soft: rgba(255, 255, 255, 0.52);
+            --skin-surface-hover: rgba(255, 255, 255, 0.64);
+            --skin-surface-active: rgba(255, 255, 255, 0.82);
+            --skin-border: rgba(15, 23, 42, 0.08);
+            --skin-border-strong: rgba(15, 23, 42, 0.15);
+            --skin-text: #0c1829;
+            --skin-text-muted: #3b4f6b;
+            --skin-text-soft: #687d99;
+            --skin-primary: #0c1829;
             --skin-primary-hover: #1e293b;
             --skin-primary-text: #ffffff;
-            --skin-accent: #2563eb;
-            --skin-accent-hover: #1d4ed8;
-            --skin-accent-soft: #eff6ff;
-            --skin-accent-border: #bfdbfe;
-            --skin-success: #059669;
-            --skin-success-soft: #ecfdf5;
-            --skin-warning: #d97706;
-            --skin-warning-soft: #fffbeb;
-            --skin-danger: #dc2626;
-            --skin-danger-soft: #fef2f2;
+            --skin-accent: #0284c7;
+            --skin-accent-hover: #0369a1;
+            --skin-accent-soft: rgba(14, 165, 233, 0.12);
+            --skin-accent-border: rgba(14, 165, 233, 0.28);
+            --skin-success: #047857;
+            --skin-success-soft: rgba(16, 185, 129, 0.13);
+            --skin-warning: #b45309;
+            --skin-warning-soft: rgba(245, 158, 11, 0.14);
+            --skin-danger: #c81e1e;
+            --skin-danger-soft: rgba(239, 68, 68, 0.12);
             --skin-shadow: rgba(15, 23, 42, 0.06);
             --skin-shadow-lg: rgba(15, 23, 42, 0.14);
-            --skin-overlay: rgba(15, 23, 42, 0.45);
-            --skin-ring: rgba(37, 99, 235, 0.2);
-            --navbar-height: 52px;
-            --radius-sm: 6px;
-            --radius-md: 10px;
-            --radius-lg: 14px;
+            --skin-overlay: rgba(15, 23, 42, 0.34);
+            --skin-ring: rgba(2, 132, 199, 0.22);
+            --navbar-height: 50px;
+            --radius-sm: 8px;
+            --radius-md: 12px;
+            --radius-lg: 18px;
             --space-xs: 2px;
             --space-sm: 4px;
             --space-md: 8px;
@@ -40,40 +95,89 @@
             --space-2xl: 24px;
             --dur-fast: 140ms;
             --dur-base: 180ms;
-            --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+            --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
         }
 
         :root[data-theme="dark"],
         html[data-theme="dark"] {
-            /* ui-ux-pro-max: Calibrated High-Contrast Slate Workbench (Dark, >=4.5:1 AA) */
-            --skin-app-bg: #090b10;
-            --skin-surface: #11141d;
-            --skin-surface-muted: #0d1017;
-            --skin-surface-soft: #181c28;
-            --skin-surface-hover: #1e2433;
-            --skin-surface-active: rgba(59, 130, 246, 0.16);
-            --skin-border: #222838;
-            --skin-border-strong: #333c52;
+            --lg-canvas: #080d17;
+            --lg-wave-a1: #0284c7;
+            --lg-wave-a2: #1d4ed8;
+            --lg-wave-b1: #0369a1;
+            --lg-wave-b2: #1e3a8a;
+            --lg-wave-pop: #ea580c;
+            --lg-caustic-main: rgba(125, 211, 252, 0.18);
+            --lg-caustic-sub: rgba(147, 197, 253, 0.12);
+
+            --lg-glass-bg: linear-gradient(135deg, rgba(19, 28, 46, 0.68) 0%, rgba(13, 20, 35, 0.48) 52%, rgba(19, 28, 46, 0.60) 100%);
+            --lg-glass-border: rgba(255, 255, 255, 0.12);
+            --lg-glass-shadow:
+                inset 0 1px 0 rgba(255, 255, 255, 0.16),
+                inset 1px 0 0 rgba(255, 255, 255, 0.08),
+                0 18px 42px -12px rgba(0, 0, 0, 0.55);
+
+            --lg-lens-bg: linear-gradient(145deg, rgba(30, 41, 65, 0.62) 0%, rgba(17, 25, 42, 0.42) 100%);
+            --lg-lens-border: rgba(255, 255, 255, 0.12);
+            --lg-lens-shadow:
+                inset 0 1px 0 rgba(255, 255, 255, 0.14),
+                0 8px 22px -6px rgba(0, 0, 0, 0.42);
+
+            --lg-popover-bg: linear-gradient(155deg, rgba(18, 26, 43, 0.92) 0%, rgba(12, 18, 31, 0.88) 100%);
+            --lg-popover-border: rgba(255, 255, 255, 0.16);
+            --lg-popover-shadow:
+                inset 0 1px 0 rgba(255, 255, 255, 0.14),
+                0 24px 56px -10px rgba(0, 0, 0, 0.68);
+
+            --lg-logo-bg: linear-gradient(145deg, rgba(56, 189, 248, 0.20), rgba(30, 41, 59, 0.65));
+            --lg-logo-ink: #38bdf8;
+            --lg-logo-border: rgba(125, 211, 252, 0.34);
+            --lg-logo-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.20), 0 4px 12px rgba(0, 0, 0, 0.35);
+
+            --lg-tab-active-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.09) 100%);
+            --lg-tab-active-ink: #f8fafc;
+            --lg-tab-active-border: rgba(255, 255, 255, 0.26);
+            --lg-tab-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 0 0 1px rgba(56, 189, 248, 0.32), 0 6px 16px -4px rgba(0, 0, 0, 0.45);
+
+            --lg-cta-bg: linear-gradient(135deg, rgba(251, 146, 60, 0.22) 0%, rgba(234, 88, 12, 0.14) 100%);
+            --lg-cta-bg-hover: linear-gradient(135deg, rgba(251, 146, 60, 0.30) 0%, rgba(234, 88, 12, 0.22) 100%);
+            --lg-cta-ink: #fdba74;
+            --lg-cta-border: rgba(251, 146, 60, 0.42);
+            --lg-cta-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.20), 0 6px 18px -4px rgba(0, 0, 0, 0.42);
+
+            --lg-otp-mini-bg: rgba(251, 146, 60, 0.18);
+            --lg-otp-mini-ink: #fdba74;
+            --lg-otp-mini-rim: rgba(251, 146, 60, 0.34);
+            --lg-otp-lens-tint: linear-gradient(120deg, rgba(14, 165, 233, 0.18) 0%, rgba(19, 28, 46, 0.56) 58%, rgba(249, 115, 22, 0.16) 100%);
+            --lg-letter-bg: linear-gradient(160deg, rgba(22, 32, 52, 0.78) 0%, rgba(15, 23, 40, 0.62) 100%);
+
+            --skin-app-bg: #080d17;
+            --skin-surface: #131c2e;
+            --skin-surface-muted: #0e1625;
+            --skin-surface-soft: #1a253b;
+            --skin-surface-hover: #212f4a;
+            --skin-surface-active: rgba(56, 189, 248, 0.16);
+            --skin-border: rgba(255, 255, 255, 0.10);
+            --skin-border-strong: rgba(255, 255, 255, 0.18);
             --skin-text: #f8fafc;
-            --skin-text-muted: #a6b2c6;
-            --skin-text-soft: #8592a8;
+            --skin-text-muted: #b0bfd4;
+            --skin-text-soft: #8596b0;
             --skin-primary: #f8fafc;
             --skin-primary-hover: #e2e8f0;
-            --skin-primary-text: #090b10;
-            --skin-accent: #60a5fa;
-            --skin-accent-hover: #3b82f6;
-            --skin-accent-soft: rgba(59, 130, 246, 0.15);
-            --skin-accent-border: rgba(96, 165, 250, 0.36);
+            --skin-primary-text: #080d17;
+            --skin-accent: #38bdf8;
+            --skin-accent-hover: #0ea5e9;
+            --skin-accent-soft: rgba(56, 189, 248, 0.16);
+            --skin-accent-border: rgba(56, 189, 248, 0.35);
             --skin-success: #34d399;
-            --skin-success-soft: rgba(16, 185, 129, 0.15);
+            --skin-success-soft: rgba(16, 185, 129, 0.16);
             --skin-warning: #fbbf24;
-            --skin-warning-soft: rgba(245, 158, 11, 0.15);
+            --skin-warning-soft: rgba(245, 158, 11, 0.16);
             --skin-danger: #f87171;
-            --skin-danger-soft: rgba(239, 68, 68, 0.15);
-            --skin-shadow: rgba(0, 0, 0, 0.42);
-            --skin-shadow-lg: rgba(0, 0, 0, 0.65);
-            --skin-overlay: rgba(2, 6, 23, 0.72);
-            --skin-ring: rgba(96, 165, 250, 0.28);
+            --skin-danger-soft: rgba(239, 68, 68, 0.16);
+            --skin-shadow: rgba(0, 0, 0, 0.45);
+            --skin-shadow-lg: rgba(0, 0, 0, 0.68);
+            --skin-overlay: rgba(3, 7, 18, 0.68);
+            --skin-ring: rgba(56, 189, 248, 0.28);
         }
 
         html {
@@ -93,16 +197,46 @@
         }
 
         body {
-            height: 100%;
-            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            position: relative;
+            height: 100vh;
+            height: 100dvh;
+            padding: 10px 14px 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
             font-feature-settings: "cv02", "cv03", "cv04", "cv11";
-            background-color: var(--skin-app-bg);
+            background-color: var(--lg-canvas);
             color: var(--skin-text);
             font-size: 13.5px;
             line-height: 1.5;
             overflow: hidden;
             -webkit-font-smoothing: antialiased;
             -moz-osx-font-smoothing: grayscale;
+        }
+
+        /* 极昼冰晶 3D 流光丝带舞台（折射背景层） */
+        .liquid-silk-stage {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            pointer-events: none;
+            overflow: hidden;
+            background: var(--lg-canvas);
+        }
+
+        .liquid-silk-stage svg {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        .liquid-silk-caustic {
+            stroke: var(--lg-caustic-main);
+        }
+
+        .liquid-silk-caustic--sub {
+            stroke: var(--lg-caustic-sub);
         }
 
         button, input, select, textarea {
@@ -115,7 +249,11 @@
             cursor: pointer;
         }
 
-        /* Priority 1 Accessibility: visible keyboard focus rings everywhere */
+        button:active:not(:disabled) {
+            transform: scale(0.98);
+        }
+
+        /* 无障碍键盘焦点环 */
         button:focus-visible,
         a:focus-visible,
         input:focus-visible,
@@ -128,6 +266,7 @@
 
         .search-input:focus-visible,
         .email-list-search-input:focus-visible,
+        .group-tree-search-input:focus-visible,
         .command-palette__input:focus-visible {
             outline: none;
         }
@@ -148,7 +287,6 @@
             color: var(--skin-accent);
         }
 
-        /* 精致细滚动条 */
         ::-webkit-scrollbar {
             width: 6px;
             height: 6px;
@@ -159,12 +297,12 @@
         }
 
         ::-webkit-scrollbar-thumb {
-            background: var(--skin-border-strong);
+            background: rgba(100, 116, 139, 0.26);
             border-radius: 999px;
         }
 
         ::-webkit-scrollbar-thumb:hover {
-            background: var(--skin-text-soft);
+            background: rgba(100, 116, 139, 0.45);
         }
 
         kbd {
@@ -173,14 +311,19 @@
             justify-content: center;
             min-width: 20px;
             height: 20px;
-            padding: 0 5px;
-            border: 1px solid var(--skin-border-strong);
-            border-radius: 5px;
-            background: var(--skin-surface);
-            color: var(--skin-text-soft);
-            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            padding: 0 6px;
+            border: 1px solid var(--lg-lens-border);
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.62);
+            color: var(--skin-text);
+            font-family: 'SF Mono', 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace;
             font-size: 11px;
-            font-weight: 500;
+            font-weight: 550;
             line-height: 1;
-            box-shadow: 0 1px 0 var(--skin-border);
+        }
+
+        :root[data-theme="dark"] kbd {
+            background: rgba(255, 255, 255, 0.10);
+            border-color: rgba(255, 255, 255, 0.16);
+            color: var(--skin-text-muted);
         }
