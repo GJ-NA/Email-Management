@@ -390,11 +390,9 @@ class AuditFixesFrontendContractsTests(unittest.TestCase):
 
         share_html = (ROOT_DIR / 'templates' / 'email_share.html').read_text(encoding='utf-8')
         self.assertIn("js/vendor/purify.min.js", share_html)
-        self.assertNotIn('cdn.jsdelivr.net/npm/dompurify', share_html)
-        self.assertNotIn('unpkg.com/lucide@latest', share_html)
-        self.assertIn('lucide@0.469.0', share_html)
-        self.assertIn('integrity="sha384-', share_html)
-        self.assertIn('crossorigin="anonymous"', share_html)
+        self.assertNotIn('cdn.jsdelivr.net', share_html)
+        self.assertNotIn('unpkg.com', share_html)
+        self.assertNotIn('fonts.googleapis.com', share_html)
 
         sidepanel_html = (ROOT_DIR / 'browser-extension' / 'sidepanel.html').read_text(encoding='utf-8')
         sidepanel_js = (ROOT_DIR / 'browser-extension' / 'sidepanel.js').read_text(encoding='utf-8')

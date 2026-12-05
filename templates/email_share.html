@@ -6,142 +6,215 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Email Management 共享邮箱</title>
     <link rel="icon" href="{{ url_for('favicon') }}" type="image/svg+xml">
-    <!-- Fonts -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <!-- DOMPurify for XSS protection (bundled locally) -->
+    <script>
+        (function () {
+            try {
+                const saved = localStorage.getItem('theme');
+                const theme = saved === 'dark' || saved === 'light'
+                    ? saved
+                    : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+                document.documentElement.setAttribute('data-theme', theme);
+            } catch (e) {
+                document.documentElement.setAttribute('data-theme', 'light');
+            }
+        })();
+    </script>
+    <!-- DOMPurify for XSS protection (bundled locally, zero external CDN) -->
     <script src="{{ url_for('static', filename='js/vendor/purify.min.js', v='3.0.8') }}"></script>
-    <!-- Lucide Icons (version-pinned with SRI) -->
-    <script src="https://cdn.jsdelivr.net/npm/lucide@0.469.0/dist/umd/lucide.min.js" integrity="sha384-hJnF5AwidE18GSWTAGHv3ByzzvfNZ1Tcx5y1UUV3WkauuMCEzBJBMSwSt/PUPXnM" crossorigin="anonymous"></script>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/email-share.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/email-share.css', v=share_asset_hash) }}">
 </head>
 
 <body data-share-token="{{ share_token }}" data-share-status="{{ share_status }}"
     data-repository-url="{{ repository_url }}">
+    <!-- 极昼冰晶 3D 流光丝带舞台（与主工作台完全一致的液态玻璃折射底景） -->
+    <div class="liquid-silk-stage" aria-hidden="true">
+        <svg viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">
+            <defs>
+                <linearGradient id="shRibMain" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" style="stop-color:var(--lg-wave-a1);stop-opacity:0.42"></stop>
+                    <stop offset="50%" style="stop-color:var(--lg-wave-a2);stop-opacity:0.26"></stop>
+                    <stop offset="100%" style="stop-color:#ffffff;stop-opacity:0"></stop>
+                </linearGradient>
+                <linearGradient id="shRibSub" x1="100%" y1="100%" x2="0%" y2="0%">
+                    <stop offset="0%" style="stop-color:var(--lg-wave-b1);stop-opacity:0.34"></stop>
+                    <stop offset="60%" style="stop-color:var(--lg-wave-b2);stop-opacity:0.18"></stop>
+                    <stop offset="100%" style="stop-color:#ffffff;stop-opacity:0"></stop>
+                </linearGradient>
+                <radialGradient id="shPopOrb" cx="50%" cy="50%" r="50%">
+                    <stop offset="0%" style="stop-color:var(--lg-wave-pop);stop-opacity:0.22"></stop>
+                    <stop offset="65%" style="stop-color:var(--lg-wave-pop);stop-opacity:0.06"></stop>
+                    <stop offset="100%" style="stop-color:var(--lg-wave-pop);stop-opacity:0"></stop>
+                </radialGradient>
+                <filter id="shSilkBlur" x="-10%" y="-10%" width="120%" height="120%">
+                    <feGaussianBlur stdDeviation="6"></feGaussianBlur>
+                </filter>
+            </defs>
+            <path filter="url(#shSilkBlur)" fill="url(#shRibMain)" d="M-80,40 C160,60 280,270 590,310 C860,345 1020,230 1280,320 L1280,500 C980,410 780,520 480,470 C210,425 40,240 -80,260 Z"></path>
+            <path filter="url(#shSilkBlur)" fill="url(#shRibSub)" d="M360,680 C660,560 940,740 1480,520 L1480,920 L240,920 Z"></path>
+            <circle cx="1290" cy="340" r="200" fill="url(#shPopOrb)"></circle>
+            <path class="liquid-silk-caustic" fill="none" stroke-width="2.5" d="M-60,245 C200,220 420,420 790,375 C1060,342 1240,255 1490,335"></path>
+            <path class="liquid-silk-caustic liquid-silk-caustic--sub" fill="none" stroke-width="2" d="M260,720 C580,585 920,735 1480,545"></path>
+        </svg>
+    </div>
+
     <div class="app-container">
-        <!-- Header -->
+        <!-- 顶部悬浮水滴玻璃导航舱 -->
         <header class="app-header">
             <div class="header-left">
                 <div class="logo-container">
-                    <svg class="outlook-logo" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                        <defs>
-                            <linearGradient id="shLogoTile" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
-                                <stop offset="0%" stop-color="#FFFFFF"/>
-                                <stop offset="55%" stop-color="#EBF7FF"/>
-                                <stop offset="100%" stop-color="#D2ECFF"/>
-                            </linearGradient>
-                            <linearGradient id="shLogoVault" x1="32" y1="20" x2="32" y2="42" gradientUnits="userSpaceOnUse">
-                                <stop offset="0%" stop-color="#0369A1"/>
-                                <stop offset="100%" stop-color="#082F49"/>
-                            </linearGradient>
-                            <linearGradient id="shLogoWingL" x1="10" y1="22" x2="36" y2="52" gradientUnits="userSpaceOnUse">
-                                <stop offset="0%" stop-color="#7DD3FC"/>
-                                <stop offset="50%" stop-color="#38BDF8"/>
-                                <stop offset="100%" stop-color="#0284C7"/>
-                            </linearGradient>
-                            <linearGradient id="shLogoWingR" x1="54" y1="22" x2="28" y2="52" gradientUnits="userSpaceOnUse">
-                                <stop offset="0%" stop-color="#93C5FD"/>
-                                <stop offset="50%" stop-color="#38BDF8"/>
-                                <stop offset="100%" stop-color="#0369A1"/>
-                            </linearGradient>
-                            <linearGradient id="shLogoFlap" x1="32" y1="33" x2="32" y2="52" gradientUnits="userSpaceOnUse">
-                                <stop offset="0%" stop-color="#E0F2FE"/>
-                                <stop offset="45%" stop-color="#7DD3FC"/>
-                                <stop offset="100%" stop-color="#0EA5E9"/>
-                            </linearGradient>
-                            <linearGradient id="shLogoSeal" x1="0" y1="0" x2="1" y2="1">
-                                <stop offset="0%" stop-color="#FED7AA"/>
-                                <stop offset="35%" stop-color="#FB923C"/>
-                                <stop offset="100%" stop-color="#EA580C"/>
-                            </linearGradient>
-                            <clipPath id="shLogoEnv">
-                                <rect x="9" y="21" width="46" height="31" rx="7"/>
-                            </clipPath>
-                        </defs>
-                        <rect x="2.5" y="2.5" width="59" height="59" rx="15.5" fill="url(#shLogoTile)"/>
-                        <rect x="3.25" y="3.25" width="57.5" height="57.5" rx="14.75" stroke="#38BDF8" stroke-opacity="0.72" stroke-width="1.5"/>
-                        <rect x="4.75" y="4.75" width="54.5" height="54.5" rx="13.25" stroke="#FFFFFF" stroke-width="1.5"/>
-                        <rect x="9" y="21" width="46" height="31" rx="7" fill="url(#shLogoVault)"/>
-                        <rect x="15" y="12" width="34" height="25" rx="5.5" fill="#FFFFFF"/>
-                        <rect x="19" y="16.8" width="10" height="3.4" rx="1.7" fill="#FB923C"/>
-                        <rect x="31" y="16.8" width="14" height="3.4" rx="1.7" fill="#38BDF8" fill-opacity="0.75"/>
-                        <g clip-path="url(#shLogoEnv)">
-                            <path d="M9 22 L35 39 L9 52 Z" fill="url(#shLogoWingL)"/>
-                            <path d="M55 22 L29 39 L55 52 Z" fill="url(#shLogoWingR)"/>
-                            <path d="M9 52 L28 36 Q32 33 36 36 L55 52 Z" fill="url(#shLogoFlap)"/>
-                            <path d="M10 22.5 L32 37 L54 22.5" stroke="#FFFFFF" stroke-width="1.6" stroke-linejoin="round"/>
-                            <path d="M11 51.2 L28.5 36.5 Q32 33.8 35.5 36.5 L53 51.2" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round"/>
-                        </g>
-                        <g transform="translate(32 36) rotate(45)">
-                            <rect x="-6.4" y="-6.4" width="12.8" height="12.8" rx="3.5" fill="url(#shLogoSeal)" stroke="#FFFFFF" stroke-width="1.4"/>
-                        </g>
-                    </svg>
-                    <span class="logo-text">Email Management <span class="badge share-badge">共享链接</span></span>
+                    <span class="logo-mark" aria-hidden="true">
+                        <svg class="outlook-logo" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+                            <defs>
+                                <linearGradient id="shLogoTile" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+                                    <stop offset="0%" stop-color="#FFFFFF"/>
+                                    <stop offset="55%" stop-color="#EBF7FF"/>
+                                    <stop offset="100%" stop-color="#D2ECFF"/>
+                                </linearGradient>
+                                <linearGradient id="shLogoVault" x1="32" y1="20" x2="32" y2="42" gradientUnits="userSpaceOnUse">
+                                    <stop offset="0%" stop-color="#0369A1"/>
+                                    <stop offset="100%" stop-color="#082F49"/>
+                                </linearGradient>
+                                <linearGradient id="shLogoWingL" x1="10" y1="22" x2="36" y2="52" gradientUnits="userSpaceOnUse">
+                                    <stop offset="0%" stop-color="#7DD3FC"/>
+                                    <stop offset="50%" stop-color="#38BDF8"/>
+                                    <stop offset="100%" stop-color="#0284C7"/>
+                                </linearGradient>
+                                <linearGradient id="shLogoWingR" x1="54" y1="22" x2="28" y2="52" gradientUnits="userSpaceOnUse">
+                                    <stop offset="0%" stop-color="#93C5FD"/>
+                                    <stop offset="50%" stop-color="#38BDF8"/>
+                                    <stop offset="100%" stop-color="#0369A1"/>
+                                </linearGradient>
+                                <linearGradient id="shLogoFlap" x1="32" y1="33" x2="32" y2="52" gradientUnits="userSpaceOnUse">
+                                    <stop offset="0%" stop-color="#E0F2FE"/>
+                                    <stop offset="45%" stop-color="#7DD3FC"/>
+                                    <stop offset="100%" stop-color="#0EA5E9"/>
+                                </linearGradient>
+                                <linearGradient id="shLogoSeal" x1="0" y1="0" x2="1" y2="1">
+                                    <stop offset="0%" stop-color="#FED7AA"/>
+                                    <stop offset="35%" stop-color="#FB923C"/>
+                                    <stop offset="100%" stop-color="#EA580C"/>
+                                </linearGradient>
+                                <clipPath id="shLogoEnv">
+                                    <rect x="9" y="21" width="46" height="31" rx="7"/>
+                                </clipPath>
+                            </defs>
+                            <rect x="2.5" y="2.5" width="59" height="59" rx="15.5" fill="url(#shLogoTile)"/>
+                            <rect x="3.25" y="3.25" width="57.5" height="57.5" rx="14.75" stroke="#38BDF8" stroke-opacity="0.72" stroke-width="1.5"/>
+                            <rect x="4.75" y="4.75" width="54.5" height="54.5" rx="13.25" stroke="#FFFFFF" stroke-width="1.5"/>
+                            <rect x="9" y="21" width="46" height="31" rx="7" fill="url(#shLogoVault)"/>
+                            <rect x="15" y="12" width="34" height="25" rx="5.5" fill="#FFFFFF"/>
+                            <rect x="19" y="16.8" width="10" height="3.4" rx="1.7" fill="#FB923C"/>
+                            <rect x="31" y="16.8" width="14" height="3.4" rx="1.7" fill="#38BDF8" fill-opacity="0.75"/>
+                            <g clip-path="url(#shLogoEnv)">
+                                <path d="M9 22 L35 39 L9 52 Z" fill="url(#shLogoWingL)"/>
+                                <path d="M55 22 L29 39 L55 52 Z" fill="url(#shLogoWingR)"/>
+                                <path d="M9 52 L28 36 Q32 33 36 36 L55 52 Z" fill="url(#shLogoFlap)"/>
+                                <path d="M10 22.5 L32 37 L54 22.5" stroke="#FFFFFF" stroke-width="1.6" stroke-linejoin="round"/>
+                                <path d="M11 51.2 L28.5 36.5 Q32 33.8 35.5 36.5 L53 51.2" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round"/>
+                            </g>
+                            <g transform="translate(32 36) rotate(45)">
+                                <rect x="-6.4" y="-6.4" width="12.8" height="12.8" rx="3.5" fill="url(#shLogoSeal)" stroke="#FFFFFF" stroke-width="1.4"/>
+                            </g>
+                        </svg>
+                    </span>
+                    <span class="logo-text">Email Management</span>
+                    <span class="badge share-badge">只读共享</span>
                 </div>
             </div>
+
             <div class="header-center">
-                <div class="user-pill" id="copyEmailPill" title="点击复制邮箱">
-                    <div class="avatar user-avatar" id="headerUserAvatar">?</div>
-                    <span class="user-email" id="shareEmailTitle">{{ account_email or '分享链接' }}</span>
-                    <i data-lucide="copy" class="copy-icon"></i>
-                </div>
-            </div>
-            <div class="header-right">
-                <div class="status-indicator active" id="shareStatusPill">
-                    <span class="status-dot"></span>
-                    <span id="shareStatusText">检查中</span>
-                </div>
-                <button class="theme-toggle" id="themeToggleBtn" type="button" aria-label="切换主题">
-                    <i data-lucide="sun" class="sun-icon"></i>
-                    <i data-lucide="moon" class="moon-icon"></i>
+                <button class="user-pill" id="copyEmailPill" type="button" title="点击复制共享邮箱地址" aria-label="复制共享邮箱地址">
+                    <span class="avatar user-avatar" id="headerUserAvatar">?</span>
+                    <span class="user-email" id="shareEmailTitle">{{ account_email or '共享邮箱' }}</span>
+                    <span class="copy-chip" aria-hidden="true">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                        </svg>
+                        <span>复制</span>
+                    </span>
                 </button>
-                <a class="github-link" href="{{ repository_url }}" target="_blank" rel="noopener noreferrer" aria-label="GitHub 仓库">
-                    <svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" class="github-icon">
+            </div>
+
+            <div class="header-right">
+                <div class="status-indicator active" id="shareStatusPill" title="共享链接状态">
+                    <span class="status-dot" aria-hidden="true"></span>
+                    <span id="shareStatusText">检查中</span>
+                    <span class="status-expiry" id="shareExpiryText" hidden></span>
+                </div>
+                <button class="header-action-btn" id="shareRefreshBtn" type="button" title="刷新邮件列表 (R)" aria-label="刷新邮件列表">
+                    <svg class="refresh-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+                        <path d="M3 3v5h5"></path>
+                        <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path>
+                        <path d="M16 16h5v5"></path>
+                    </svg>
+                    <span class="header-action-label">刷新</span>
+                </button>
+                <button class="theme-toggle" id="themeToggleBtn" type="button" title="切换浅色 / 深色主题" aria-label="切换浅色或深色主题">
+                    <svg class="sun-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="4"></circle>
+                        <path d="M12 2v2"></path><path d="M12 20v2"></path>
+                        <path d="m4.93 4.93 1.41 1.41"></path><path d="m17.66 17.66 1.41 1.41"></path>
+                        <path d="M2 12h2"></path><path d="M20 12h2"></path>
+                        <path d="m6.34 17.66-1.41 1.41"></path><path d="m19.07 4.93-1.41 1.41"></path>
+                    </svg>
+                    <svg class="moon-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+                    </svg>
+                </button>
+                {% if repository_url %}
+                <a class="github-link" href="{{ repository_url }}" target="_blank" rel="noopener noreferrer" title="GitHub 仓库" aria-label="GitHub 仓库">
+                    <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" class="github-icon" aria-hidden="true">
                         <path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"></path>
                     </svg>
                 </a>
+                {% endif %}
             </div>
         </header>
 
-        <!-- Main Body -->
+        <!-- 主舞台：双悬浮液态玻璃岛（左列表岛 + 右阅读工作台岛） -->
         <div class="app-body" id="appBody">
-            <!-- Sidebar / Folder Navigation -->
-            <nav class="app-sidebar">
-                <div class="sidebar-header">
-                    <div class="sidebar-title">文件夹</div>
-                </div>
-                <ul class="folder-list">
-                    <li class="folder-item">
-                        <button class="folder-btn active" type="button" data-folder="inbox">
-                            <i data-lucide="inbox"></i>
+            <!-- 左侧邮件列表岛（整合收件箱/垃圾箱分段滑块 + 实时筛选 + 邮件卡片） -->
+            <section class="email-list-panel" id="emailListPanel" aria-label="共享邮箱邮件列表">
+                <div class="list-panel-top">
+                    <div class="folder-segmented" role="tablist" aria-label="邮件文件夹">
+                        <button class="folder-btn active" type="button" role="tab" aria-selected="true" data-folder="inbox">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <polyline points="22 12 16 12 14 15 10 15 8 12 2 12"></polyline>
+                                <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"></path>
+                            </svg>
                             <span>收件箱</span>
-                            <span class="badge inbox-count" id="inboxCount" hidden></span>
+                            <span class="folder-count" id="inboxCount" hidden></span>
                         </button>
-                    </li>
-                    <li class="folder-item">
-                        <button class="folder-btn" type="button" data-folder="junkemail">
-                            <i data-lucide="shield-alert"></i>
+                        <button class="folder-btn" type="button" role="tab" aria-selected="false" data-folder="junkemail">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                                <line x1="12" y1="8" x2="12" y2="12"></line>
+                                <line x1="12" y1="16" x2="12.01" y2="16"></line>
+                            </svg>
                             <span>垃圾邮件</span>
-                        </button>
-                    </li>
-                </ul>
-                <div class="sidebar-footer" id="shareMethodTagContainer">
-                    <span id="shareMethodTag" class="method-tag"></span>
-                </div>
-            </nav>
-
-            <!-- Middle Panel: Email List -->
-            <section class="email-list-panel" id="emailListPanel">
-                <div class="list-search-container">
-                    <div class="search-wrapper">
-                        <i data-lucide="search" class="search-icon"></i>
-                        <input type="search" id="emailSearchInput" placeholder="搜索主题、发件人或内容..." aria-label="搜索邮件">
-                        <button class="search-clear-btn" id="searchClearBtn" type="button" aria-label="清空搜索" hidden>
-                            <i data-lucide="x"></i>
+                            <span class="folder-count" id="junkCount" hidden></span>
                         </button>
                     </div>
+
+                    <div class="list-search-container">
+                        <div class="search-wrapper">
+                            <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <circle cx="11" cy="11" r="8"></circle>
+                                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                            </svg>
+                            <input type="search" id="emailSearchInput" placeholder="搜索主题、发件人或验证码..." autocomplete="off" spellcheck="false" aria-label="搜索邮件">
+                            <button class="search-clear-btn" id="searchClearBtn" type="button" aria-label="清空搜索" hidden>
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <line x1="18" y1="6" x2="6" y2="18"></line>
+                                    <line x1="6" y1="6" x2="18" y2="18"></line>
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
                 </div>
+
                 <div class="email-list" id="shareEmailList">
                     <div class="list-skeleton">
                         <div class="skeleton-item"></div>
@@ -149,49 +222,71 @@
                         <div class="skeleton-item"></div>
                     </div>
                 </div>
-                <div class="list-footer">
-                    <button class="load-more-btn" id="shareLoadMoreBtn" type="button" hidden>
-                        <span>加载更多</span>
-                        <i data-lucide="chevron-down"></i>
-                    </button>
+
+                <div class="list-footer" id="shareListFooter">
+                    <span class="list-footer-summary" id="shareListSummary">正在同步最新邮件...</span>
+                    <span id="shareMethodTag" class="method-tag" hidden></span>
                 </div>
             </section>
 
-            <!-- Right Panel: Email Detail -->
-            <main class="email-detail-panel" id="emailDetailPanel">
-                <!-- Mobile back button to list view -->
+            <!-- 右侧阅读工作台岛（水滴验证码岛 + 清透磨砂玻璃信纸） -->
+            <main class="email-detail-panel" id="emailDetailPanel" aria-label="邮件正文阅读">
+                <!-- 移动端返回按钮 -->
                 <div class="mobile-nav-bar">
                     <button class="mobile-back-btn" id="mobileBackBtn" type="button">
-                        <i data-lucide="arrow-left"></i>
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <polyline points="15 18 9 12 15 6"></polyline>
+                        </svg>
                         <span>返回邮件列表</span>
                     </button>
                 </div>
 
-                <div class="detail-container" id="shareEmailDetail">
-                    <div class="empty-state">
-                        <div class="empty-icon-wrapper">
-                            <i data-lucide="mail-open" class="empty-icon"></i>
+                <div class="share-otp-banner-slot" id="shareOtpBannerSlot" hidden></div>
+
+                <div class="detail-sheet" id="shareDetailSheet">
+                    <div class="detail-container" id="shareEmailDetail">
+                        <div class="empty-state">
+                            <div class="empty-icon-wrapper" aria-hidden="true">
+                                <svg class="empty-icon" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                                    <rect x="2" y="4" width="20" height="16" rx="2"></rect>
+                                    <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path>
+                                </svg>
+                            </div>
+                            <h3>选择一封邮件开始阅读</h3>
+                            <p>点击左侧列表中的邮件即可查看正文、验证码与附件信息。</p>
                         </div>
-                        <h3>选择一封邮件</h3>
-                        <p>点击左侧列表中的邮件以在此处查看其详细内容和附件。</p>
                     </div>
                 </div>
             </main>
         </div>
 
-        <!-- Invalid Link Screen Overlay -->
+        <!-- 全屏只读阅读弹窗 -->
+        <div class="fullscreen-modal" id="shareFullscreenModal" hidden aria-modal="true" role="dialog" aria-label="全屏阅读邮件">
+            <div class="fullscreen-modal-header">
+                <div class="fullscreen-modal-title" id="shareFullscreenTitle">邮件正文</div>
+                <button class="fullscreen-close-btn" id="shareFullscreenCloseBtn" type="button" aria-label="关闭全屏">&times;</button>
+            </div>
+            <div class="fullscreen-modal-content" id="shareFullscreenContent"></div>
+        </div>
+
+        <!-- 链接不可用/已过期/已取消状态页 -->
         <div class="overlay-screen" id="shareInvalidState" hidden>
             <div class="error-card">
-                <div class="error-icon-wrapper">
-                    <i data-lucide="link-2-off" class="error-icon"></i>
+                <div class="error-icon-wrapper" aria-hidden="true">
+                    <svg class="error-icon" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M9 17H7A5 5 0 0 1 7 7"></path>
+                        <path d="M15 7h2a5 5 0 0 1 4 8"></path>
+                        <line x1="8" y1="12" x2="12" y2="12"></line>
+                        <line x1="2" y1="2" x2="22" y2="22"></line>
+                    </svg>
                 </div>
                 <h2 id="shareInvalidTitle">分享链接不可用</h2>
-                <p>该分享链接可能已过期、被撤销，或者此邮箱账号已失效。请联系邮箱所有者重新获取分享链接。</p>
+                <p id="shareInvalidDesc">该分享链接可能已过期、被撤销，或者对应邮箱账号已移除。请联系分享者重新获取有效链接。</p>
             </div>
         </div>
     </div>
 
-    <script src="{{ url_for('static', filename='js/email-share.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/email-share.js', v=share_asset_hash) }}"></script>
 </body>
 
 </html>

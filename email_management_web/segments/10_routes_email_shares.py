@@ -442,6 +442,7 @@ def view_email_share(token):
         share_status=status,
         account_email=account_email,
         repository_url=REPOSITORY_URL,
+        share_asset_hash=compute_static_assets_hash(('css/email-share.css', 'js/email-share.js')),
     )
 
 
