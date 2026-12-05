@@ -22,7 +22,9 @@ on:
       - 'CHANGELOG.md'
       - 'requirements.txt'
       - 'Dockerfile'
+      - 'docker-entrypoint.sh'
       - '.dockerignore'
+      - 'scripts/docker_smoke_verify.py'
       - 'templates/**'
       - 'static/**'
       - '.github/workflows/docker-build-push.yml'
@@ -33,8 +35,115 @@ env:
   IMAGE_NAME: ${{ github.repository }}
 
 jobs:
+  docker-smoke-test:
+    if: ${{ inputs.version == '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Build local Docker image for Linux smoke test
+        run: docker build -t email-management:smoke .
+
+      - name: Verify placeholder secrets fail closed in production
+        run: |
+          set +e
+          OUT=$(timeout 30 docker run --rm \
+            -e SECRET_KEY=replace-with-long-random-secret \
+            -e LOGIN_PASSWORD=replace-with-strong-password \
+            -e FLASK_ENV=production \
+            email-management:smoke 2>&1)
+          RC=$?
+          set -e
+          echo "$OUT"
+          if [ "$RC" -eq 0 ]; then
+            echo "ERROR: Container started with placeholder SECRET_KEY!"
+            exit 1
+          fi
+          echo "PASS: Placeholder secrets rejected (exit=$RC)"
+
+      - name: Start container with root-owned host bind mount and verify E2E
+        run: |
+          set -euo pipefail
+          sudo mkdir -p "$PWD/smoke-data"
+          sudo chown root:root "$PWD/smoke-data"
+          sudo chmod 0755 "$PWD/smoke-data"
+
+          docker run -d --name em-smoke \
+            --health-interval=3s --health-start-period=3s --health-timeout=5s --health-retries=5 \
+            -p 127.0.0.1:5000:5000 \
+            -v "$PWD/smoke-data:/app/data" \
+            -e SECRET_KEY="smoke-test-strong-random-secret-key-2026" \
+            -e LOGIN_PASSWORD="SmokeTestStrong#2026" \
+            -e DATABASE_PATH="/app/data/outlook_accounts.db" \
+            -e FLASK_ENV="production" \
+            -e DOCKER_UPDATE_ENABLED="false" \
+            -e BLOCK_PRIVATE_OUTBOUND_HOSTS="true" \
+            -e SESSION_COOKIE_SECURE="false" \
+            email-management:smoke
+
+          echo "Waiting for container HEALTHCHECK to report healthy..."
+          for i in $(seq 1 45); do
+            STATUS=$(docker inspect --format '{{.State.Health.Status}}' em-smoke 2>/dev/null || echo "missing")
+            RUNNING=$(docker inspect --format '{{.State.Running}}' em-smoke 2>/dev/null || echo "false")
+            echo "  attempt $i: running=$RUNNING health=$STATUS"
+            if [ "$STATUS" = "healthy" ]; then
+              break
+            fi
+            if [ "$RUNNING" = "false" ]; then
+              echo "ERROR: Container exited prematurely!"
+              docker logs em-smoke
+              exit 1
+            fi
+            sleep 2
+          done
+          [ "$(docker inspect --format '{{.State.Health.Status}}' em-smoke)" = "healthy" ]
+
+          echo "Verifying gunicorn runs as non-root appuser (uid 10001)..."
+          PROC_UID=$(docker exec em-smoke sh -c "cat /proc/1/status | awk '/^Uid:/ {print \$2}'")
+          echo "PID 1 UID: $PROC_UID"
+          [ "$PROC_UID" = "10001" ]
+
+          echo "Verifying reset_login_password.py is available inside container..."
+          docker exec em-smoke python -m py_compile /app/scripts/reset_login_password.py
+
+          echo "Running full HTTP E2E & security verification against Gunicorn..."
+          python3 scripts/docker_smoke_verify.py full
+
+          echo "Verifying Gunicorn access logs redact share tokens and query secrets..."
+          LOGS=$(docker logs em-smoke 2>&1)
+          SHARE_TOKEN=$(cat /tmp/smoke_share_token.txt)
+          echo "$LOGS" | grep -q '\[REDACTED\]'
+          if echo "$LOGS" | grep -qF "$SHARE_TOKEN"; then
+            echo "ERROR: Raw share token leaked in Gunicorn access logs!"
+            exit 1
+          fi
+          if echo "$LOGS" | grep -qF "SmokeSecretLeakProbe999"; then
+            echo "ERROR: Raw api_key query param leaked in Gunicorn access logs!"
+            exit 1
+          fi
+          echo "PASS: Gunicorn access log redaction verified"
+
+          echo "Restarting container and verifying SQLite persistence on host volume..."
+          docker restart em-smoke
+          for i in $(seq 1 30); do
+            if [ "$(docker inspect --format '{{.State.Health.Status}}' em-smoke)" = "healthy" ]; then
+              break
+            fi
+            sleep 2
+          done
+          [ "$(docker inspect --format '{{.State.Health.Status}}' em-smoke)" = "healthy" ]
+          python3 scripts/docker_smoke_verify.py persistence
+
+      - name: Dump container logs and clean up
+        if: always()
+        run: |
+          docker logs em-smoke || true
+          docker rm -f em-smoke || true
+
   build-from-event:
     if: ${{ inputs.version == '' }}
+    needs: docker-smoke-test
     runs-on: ubuntu-latest
     permissions:
       contents: read

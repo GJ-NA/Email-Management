@@ -13,7 +13,7 @@ except ImportError:  # pragma: no cover - allows importing helper on Windows wit
 
 
 _SENSITIVE_QUERY_RE = re.compile(
-    r"(?i)([?&](?:api_key|apikey|verify_token|token|password|secret)=)([^&#\s]+)"
+    r"(?i)((?:^|[?&])(?:api_key|apikey|verify_token|token|password|secret)=)([^&#\s]+)"
 )
 _SENSITIVE_PATH_RE = re.compile(
     r"(/(?:api/)?share/email/|/extension-login/|/api/accounts/refresh-(?:selected-)?stream/)([^/?#\s]+)"

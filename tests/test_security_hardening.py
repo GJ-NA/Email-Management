@@ -484,8 +484,13 @@ class ComprehensiveSecurityAuditRegressionTests(unittest.TestCase):
         from pathlib import Path
         root = Path(__file__).resolve().parent.parent
         dockerfile = (root / 'Dockerfile').read_text(encoding='utf-8')
-        self.assertIn('USER appuser', dockerfile)
+        self.assertIn('gosu', dockerfile)
+        self.assertIn('appuser', dockerfile)
+        self.assertIn('docker-entrypoint.sh', dockerfile)
         self.assertIn('gunicorn.conf.py', dockerfile)
+
+        entrypoint = (root / 'docker-entrypoint.sh').read_text(encoding='utf-8')
+        self.assertIn('exec gosu appuser "$@"', entrypoint)
 
         gunicorn_mod = importlib.import_module('gunicorn_conf_test_probe') if False else None
         spec = importlib.util.spec_from_file_location('gunicorn_conf_mod', root / 'gunicorn.conf.py')
