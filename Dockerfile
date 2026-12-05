@@ -25,12 +25,19 @@ RUN pip install --upgrade pip && \
 # 复制应用代码
 COPY . .
 
-# 创建数据目录
-RUN mkdir -p /app/data
+# 创建非 root 运行用户与数据目录
+RUN groupadd --system --gid 10001 appuser && \
+    useradd --system --uid 10001 --gid appuser --no-create-home appuser && \
+    mkdir -p /app/data && \
+    chown -R appuser:appuser /app
+
+USER appuser
 
 # 暴露端口
 EXPOSE 5000
 
-# 启动应用（gunicorn 线程模型，单 worker 多线程）
-# 超时等参数通过环境变量注入，无需硬编码在镜像中
-CMD ["sh", "-c", "gunicorn -k gthread -w 1 --threads ${GUNICORN_THREADS:-4} -b 0.0.0.0:5000 --timeout ${GUNICORN_TIMEOUT:-300} --graceful-timeout 30 --access-logfile - --error-logfile - --capture-output email_management:app"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD curl -fsS http://127.0.0.1:5000/login > /dev/null || exit 1
+
+# 启动应用（gunicorn 线程模型，单 worker 多线程，访问日志自动脱敏令牌）
+CMD ["gunicorn", "-c", "gunicorn.conf.py", "email_management:app"]

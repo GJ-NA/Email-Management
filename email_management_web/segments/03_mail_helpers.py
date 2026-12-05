@@ -584,6 +584,7 @@ def _send_pooled_http_request(method: str, url: str, *, is_direct: bool = False,
 
 def request_with_proxy_failover(method: str, url: str, *, proxy_url: str = None,
                                 fallback_proxy_urls: Optional[List[str]] = None, **kwargs):
+    validate_outbound_url(url, '请求地址')
     candidates = get_proxy_failover_candidates(proxy_url or '', fallback_proxy_urls)
     if not candidates:
         log_outbound_proxy_usage(f'{method.upper()} {url}', '')
@@ -592,6 +593,8 @@ def request_with_proxy_failover(method: str, url: str, *, proxy_url: str = None,
     last_exc = None
     proxy_failures = []
     for index, (label, candidate) in enumerate(candidates):
+        if candidate and candidate != DIRECT_PROXY_SENTINEL:
+            validate_proxy_url_outbound(candidate, '代理地址')
         log_outbound_proxy_usage(f'{method.upper()} {url}', candidate, label=label)
         request_kwargs = build_request_kwargs_for_proxy(kwargs, candidate)
         try:
@@ -769,6 +772,8 @@ def create_mail_proxy_socket(host: str, port: int, timeout: float, proxy_url: st
     """Create a socket with its own proxy settings, never process-wide defaults."""
     if not socks:
         raise RuntimeError('PySocks is required for mail proxy connections')
+    validate_outbound_host(host, '邮件服务器地址')
+    validate_proxy_url_outbound(proxy_url, '邮件代理地址')
     parsed = urlparse(proxy_url)
     scheme = (parsed.scheme or '').lower()
     proxy_type_map = {
@@ -1019,8 +1024,9 @@ def get_raw_email_graph(client_id: str, refresh_token: str, message_id: str, pro
 
 
 def get_email_detail_graph_result(client_id: str, refresh_token: str, message_id: str, proxy_url: str = None,
-                                  fallback_proxy_urls: Optional[List[str]] = None) -> Dict[str, Any]:
-    """使用 Graph API 获取邮件详情（包含结构化错误）"""
+                                  fallback_proxy_urls: Optional[List[str]] = None,
+                                  folder: str = '') -> Dict[str, Any]:
+    """使用 Graph API 获取邮件详情（包含结构化错误；传入 folder 时限定在对应文件夹内读取）"""
     token_result = get_access_token_graph_result(client_id, refresh_token, proxy_url, fallback_proxy_urls)
     if not token_result.get('success'):
         return {'success': False, 'error': token_result.get('error')}
@@ -1028,7 +1034,11 @@ def get_email_detail_graph_result(client_id: str, refresh_token: str, message_id
     access_token = token_result.get('access_token')
     try:
         encoded_message_id = quote(str(message_id), safe='')
-        url = f"https://graph.microsoft.com/v1.0/me/messages/{encoded_message_id}"
+        normalized_folder = normalize_folder_name(folder) if folder else ''
+        if normalized_folder in {'inbox', 'junkemail'}:
+            url = f"https://graph.microsoft.com/v1.0/me/mailFolders/{normalized_folder}/messages/{encoded_message_id}"
+        else:
+            url = f"https://graph.microsoft.com/v1.0/me/messages/{encoded_message_id}"
         params = {
             "$select": "id,subject,from,toRecipients,ccRecipients,receivedDateTime,isRead,hasAttachments,body,bodyPreview"
         }
@@ -1756,7 +1766,8 @@ def get_raw_email_imap(account: str, client_id: str, refresh_token: str, message
         if not selected_folder:
             return None
 
-        status, msg_data = connection.fetch(message_id.encode() if isinstance(message_id, str) else message_id, '(RFC822)')
+        safe_msg_id = validate_imap_message_id(message_id)
+        status, msg_data = connection.fetch(safe_msg_id.encode('ascii'), '(RFC822)')
         if status != 'OK' or not msg_data or not msg_data[0]:
             return None
         return msg_data[0][1]
@@ -2182,6 +2193,18 @@ def get_raw_email_imap_generic(email_addr: str, imap_password: str, imap_host: s
                 pass
 
 
+def sanitize_mail_date_value(raw_date: Any) -> str:
+    """清洗未解析成功的邮件 Date 头，防止畸形头部携带 HTML/控制字符。"""
+    text = str(raw_date or '').strip()
+    if not text:
+        return ''
+    parsed = parse_mail_datetime(text)
+    if parsed is not None:
+        return parsed.isoformat()
+    cleaned = re.sub(r'[\x00-\x1f\x7f<>"\'`]', '', text).strip()
+    return cleaned[:128]
+
+
 def build_email_detail_from_message(msg, message_id: str, date_value: str = '') -> Dict[str, Any]:
     body_text, body_html = extract_text_and_html(msg)
     return {
@@ -2190,7 +2213,7 @@ def build_email_detail_from_message(msg, message_id: str, date_value: str = '') 
         'from': decode_header_value(msg.get('From', '未知发件人')),
         'to': decode_header_value(msg.get('To', '')),
         'cc': decode_header_value(msg.get('Cc', '')),
-        'date': date_value or msg.get('Date', ''),
+        'date': sanitize_mail_date_value(date_value or msg.get('Date', '')),
         'body': body_html or body_text,
         'body_type': 'html' if body_html else 'text',
         'attachments': extract_message_attachments(msg),
@@ -2260,9 +2283,11 @@ def create_imap_connection(imap_host: str, imap_port: int = 993, proxy_url: str 
     port = int(imap_port or 993)
     if not host:
         raise ValueError('IMAP host 不能为空')
+    validate_outbound_host(host, 'IMAP 服务器地址')
     timeout = get_effective_imap_timeout()
     ssl_context = create_mail_ssl_context()
     if proxy_url and proxy_url not in (DIRECT_PROXY_SENTINEL, 'direct'):
+        validate_proxy_url_outbound(proxy_url, 'IMAP 代理地址')
         return ProxyIMAP4SSL(
             host, port, proxy_url=proxy_url, ssl_context=ssl_context, timeout=timeout
         )
@@ -2275,8 +2300,10 @@ def create_pop3_connection(pop3_host: str, pop3_port: int = 995, proxy_url: str 
     port = int(pop3_port or 995)
     if not host:
         raise ValueError('POP3 host 不能为空')
+    validate_outbound_host(host, 'POP3 服务器地址')
     ssl_context = create_mail_ssl_context()
     if proxy_url and proxy_url not in (DIRECT_PROXY_SENTINEL, 'direct'):
+        validate_proxy_url_outbound(proxy_url, 'POP3 代理地址')
         return ProxyPOP3SSL(
             host, port, proxy_url=proxy_url, context=ssl_context, timeout=IMAP_TIMEOUT
         )
@@ -2496,7 +2523,7 @@ def get_emails_pop3(email_addr: str, pop3_password: str, pop3_host: str,
                     'subject': decode_header_value(msg.get('Subject', '无主题')),
                     'from': decode_header_value(msg.get('From', '未知')),
                     'to': decode_header_value(msg.get('To', '')),
-                    'date': msg.get('Date', ''),
+                    'date': sanitize_mail_date_value(msg.get('Date', '')),
                     'id_mode': ref['id_mode'],
                     'is_read': None,
                     'read_state_available': False,
@@ -3118,8 +3145,26 @@ def parse_imap_fetch_response(data: Any) -> tuple[bytes | None, str]:
     return raw_email, ' '.join(fragment for fragment in response_fragments if fragment).strip()
 
 
+_IMAP_NUMERIC_ID_RE = re.compile(r'^[1-9]\d{0,15}$')
+
+
+def validate_imap_message_id(message_id: Any) -> str:
+    """严格校验 IMAP UID / Sequence Number，阻断协议命令注入与范围通配放大。"""
+    message_text = (
+        message_id.decode('utf-8', errors='ignore')
+        if isinstance(message_id, (bytes, bytearray))
+        else str(message_id or '')
+    ).strip()
+    if not _IMAP_NUMERIC_ID_RE.fullmatch(message_text):
+        raise ValueError('无效的 IMAP 邮件 ID')
+    return message_text
+
+
 def fetch_imap_message(mail, message_id: Any, query: str, preferred_mode: str = 'uid') -> tuple[str, Any, str, List[Dict[str, Any]]]:
-    message_text = message_id.decode('utf-8', errors='ignore') if isinstance(message_id, (bytes, bytearray)) else str(message_id)
+    try:
+        message_text = validate_imap_message_id(message_id)
+    except ValueError as exc:
+        return 'NO', None, '', [{'mode': preferred_mode, 'status': 'ValueError', 'response': str(exc), 'payload_present': False}]
     modes = [preferred_mode]
     if preferred_mode != 'uid':
         modes.append('uid')
@@ -3130,7 +3175,7 @@ def fetch_imap_message(mail, message_id: Any, query: str, preferred_mode: str = 
     for mode in modes:
         try:
             if mode == 'uid':
-                status, data = mail.uid('FETCH', message_id, query)
+                status, data = mail.uid('FETCH', message_text, query)
             else:
                 status, data = mail.fetch(message_text, query)
             payload_present = has_imap_fetch_payload(data)
@@ -3154,7 +3199,10 @@ def fetch_imap_message(mail, message_id: Any, query: str, preferred_mode: str = 
 def store_imap_message_flags(mail, message_id: Any, action: str = '+FLAGS.SILENT',
                              flags: str = r'(\Seen)',
                              preferred_mode: str = 'uid') -> tuple[bool, str, List[Dict[str, Any]]]:
-    message_text = message_id.decode('utf-8', errors='ignore') if isinstance(message_id, (bytes, bytearray)) else str(message_id)
+    try:
+        message_text = validate_imap_message_id(message_id)
+    except ValueError as exc:
+        return False, '', [{'mode': preferred_mode, 'status': 'ValueError', 'response': str(exc)}]
     modes = [preferred_mode]
     if preferred_mode != 'uid':
         modes.append('uid')
@@ -3165,7 +3213,7 @@ def store_imap_message_flags(mail, message_id: Any, action: str = '+FLAGS.SILENT
     for mode in modes:
         try:
             if mode == 'uid':
-                status, data = mail.uid('STORE', message_id, action, flags)
+                status, data = mail.uid('STORE', message_text, action, flags)
             else:
                 status, data = mail.store(message_text, action, flags)
             attempts.append({
@@ -4055,17 +4103,24 @@ def normalize_api_key(value: Any) -> str:
 
 
 def api_key_required(f):
-    """API Key 验证装饰器（用于对外 API）"""
+    """API Key 验证装饰器（用于对外 API，含频率限制与防暴力枚举）"""
     @wraps(f)
     def decorated_function(*args, **kwargs):
-        # 从 Header 或查询参数获取 API Key
+        client_ip = request.remote_addr or 'unknown'
+        rate_ok, retry_after = check_sliding_window_rate_limit(
+            'external_api_req', client_ip, limit=120, window_seconds=60
+        )
+        if not rate_ok:
+            return jsonify({'success': False, 'error': f'请求过于频繁，请在 {retry_after} 秒后重试'}), 429
+
+        # 从 Header（推荐）或兼容查询参数获取 API Key
         api_key = normalize_api_key(
             request.headers.get('X-API-Key')
             or request.args.get('api_key')
             or request.args.get('apikey')
         )
         if not api_key:
-            return jsonify({'success': False, 'error': '缺少 API Key，请通过 Header X-API-Key 或查询参数 api_key 提供'}), 401
+            return jsonify({'success': False, 'error': '缺少 API Key，请通过请求头 X-API-Key 提供'}), 401
 
         # 验证 API Key
         stored_key = normalize_api_key(get_external_api_key())
@@ -4073,6 +4128,11 @@ def api_key_required(f):
             return jsonify({'success': False, 'error': '未配置对外 API Key，请在系统设置中配置'}), 403
 
         if not secrets.compare_digest(api_key, stored_key):
+            fail_ok, fail_wait = check_sliding_window_rate_limit(
+                'external_api_fail', client_ip, limit=10, window_seconds=600
+            )
+            if not fail_ok:
+                return jsonify({'success': False, 'error': f'无效 API Key 尝试过多，请在 {fail_wait} 秒后重试'}), 429
             return jsonify({'success': False, 'error': 'API Key 无效'}), 401
 
         return f(*args, **kwargs)

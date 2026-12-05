@@ -31,6 +31,7 @@ from typing import Optional, Tuple
 
 # 与 email_management_web/segments/01_bootstrap.py / 设置页改密保持一致
 MIN_PASSWORD_LENGTH = 8
+MAX_BCRYPT_PASSWORD_BYTES = 72
 LOGIN_PASSWORD_KEY = "login_password"
 LOGIN_SESSION_VERSION_KEY = "login_session_version"
 DEFAULT_DATABASE_RELATIVE = Path("data") / "outlook_accounts.db"
@@ -82,8 +83,11 @@ def hash_password(password: str) -> str:
         raise ResetError(
             "缺少 bcrypt 依赖，请先安装: pip install bcrypt"
         ) from exc
+    encoded = password.encode("utf-8")
+    if len(encoded) > MAX_BCRYPT_PASSWORD_BYTES:
+        raise ResetError(f"密码长度不能超过 {MAX_BCRYPT_PASSWORD_BYTES} 字节（UTF-8）")
     salt = bcrypt.gensalt()
-    hashed = bcrypt.hashpw(password.encode("utf-8"), salt)
+    hashed = bcrypt.hashpw(encoded, salt)
     return hashed.decode("utf-8")
 
 
@@ -113,6 +117,8 @@ def validate_password_format(password: str) -> Optional[str]:
         return "新密码不能为空"
     if len(password) < MIN_PASSWORD_LENGTH:
         return f"密码长度至少为 {MIN_PASSWORD_LENGTH} 位"
+    if len(password.encode("utf-8")) > MAX_BCRYPT_PASSWORD_BYTES:
+        return f"密码长度不能超过 {MAX_BCRYPT_PASSWORD_BYTES} 字节（UTF-8）"
     return None
 
 

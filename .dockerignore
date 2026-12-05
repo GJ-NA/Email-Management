@@ -56,6 +56,20 @@ Dockerfile
 docker-compose.yml
 .dockerignore
 
-# 文档
+# 文档与开发辅助文件
 README.md
 *.md
+tests/
+docs/
+browser-extension/
+openspec/
+.trellis/
+.agents/
+.codex/
+scripts/*
+!scripts/reset_login_password.py
+pytest.ini
+email_management.spec
+start-local.ps1
+stop-local.ps1
+*.ps1

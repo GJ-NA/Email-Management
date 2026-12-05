@@ -51,30 +51,32 @@ def login():
                 record_login_failure(client_ip)
                 return jsonify({'success': False, 'error': '密码错误'})
         except Exception as e:
-            print(f"Login error: {e}")
-            import traceback
-            traceback.print_exc()
-            return jsonify({'success': False, 'error': f'登录处理失败: {str(e)}'}), 500
+            app.logger.exception('Login error: %s', sanitize_error_details(str(e)))
+            return jsonify({'success': False, 'error': '登录处理失败，请稍后重试'}), 500
 
     # GET 请求返回登录页面
     return render_template('login.html')
 
 
-@app.route('/logout')
+@app.route('/logout', methods=['POST'])
 def logout():
-    """退出登录"""
+    """退出登录（仅支持 POST + CSRF，防止跨站登出攻击）"""
     clear_web_login_session()
+    if request.is_json or 'application/json' in str(request.headers.get('Accept') or ''):
+        return jsonify({'success': True, 'message': '已退出登录'})
     return redirect(url_for('login'))
 
 
 extension_login_tokens = {}
+extension_login_tokens_lock = threading.Lock()
 EXTENSION_LOGIN_TOKEN_TTL_SECONDS = 60
+EXTENSION_LOGIN_MAX_ACTIVE_TOKENS = 2000
 
 
 def prune_extension_login_tokens():
     now = time.time()
     expired_tokens = [
-        token for token, payload in extension_login_tokens.items()
+        token for token, payload in list(extension_login_tokens.items())
         if float(payload.get('expires_at', 0)) <= now
     ]
     for token in expired_tokens:
@@ -83,11 +85,24 @@ def prune_extension_login_tokens():
 
 def normalize_extension_next_path(next_path: str) -> str:
     value = str(next_path or '').strip()
-    if not value or not value.startswith('/') or value.startswith('//'):
+    if not value or '\\' in value:
         return '/'
-    if '\r' in value or '\n' in value:
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
         return '/'
-    return value
+    try:
+        parsed = urlparse(value)
+    except ValueError:
+        return '/'
+    if parsed.scheme or parsed.netloc:
+        return '/'
+    if not parsed.path.startswith('/') or parsed.path.startswith('//'):
+        return '/'
+    normalized = parsed.path
+    if parsed.query:
+        normalized += f'?{parsed.query}'
+    if parsed.fragment:
+        normalized += f'#{parsed.fragment}'
+    return normalized
 
 
 @app.route('/api/extension/login', methods=['POST'])
@@ -110,19 +125,26 @@ def api_extension_login():
         return jsonify({'success': False, 'error': '密码错误'}), 401
 
     reset_login_attempts(client_ip)
-    prune_extension_login_tokens()
 
     token = secrets.token_urlsafe(32)
     next_path = normalize_extension_next_path(data.get('next') or '/')
-    extension_login_tokens[token] = {
-        'expires_at': time.time() + EXTENSION_LOGIN_TOKEN_TTL_SECONDS,
-        'next': next_path,
-        'login_session_version': get_login_session_version(),
-    }
+    with extension_login_tokens_lock:
+        prune_extension_login_tokens()
+        if len(extension_login_tokens) >= EXTENSION_LOGIN_MAX_ACTIVE_TOKENS:
+            oldest_token = min(
+                extension_login_tokens,
+                key=lambda k: float(extension_login_tokens[k].get('expires_at', 0)),
+            )
+            extension_login_tokens.pop(oldest_token, None)
+        extension_login_tokens[token] = {
+            'expires_at': time.time() + EXTENSION_LOGIN_TOKEN_TTL_SECONDS,
+            'next': next_path,
+            'login_session_version': get_login_session_version(),
+        }
 
     return jsonify({
         'success': True,
-        'launch_url': url_for('extension_login', token=token, next=next_path),
+        'launch_url': url_for('extension_login', token=token),
         'expires_in': EXTENSION_LOGIN_TOKEN_TTL_SECONDS,
     })
 
@@ -131,8 +153,9 @@ def api_extension_login():
 @csrf_exempt
 def extension_login(token):
     """消费扩展一次性登录票据，在服务端域名下建立 Web Session。"""
-    prune_extension_login_tokens()
-    payload = extension_login_tokens.pop(str(token or ''), None)
+    with extension_login_tokens_lock:
+        prune_extension_login_tokens()
+        payload = extension_login_tokens.pop(str(token or ''), None)
     if not payload:
         return redirect(url_for('login'))
 
@@ -141,7 +164,7 @@ def extension_login(token):
         return redirect(url_for('login'))
 
     establish_web_login_session()
-    return redirect(normalize_extension_next_path(request.args.get('next') or payload.get('next') or '/'))
+    return redirect(normalize_extension_next_path(payload.get('next') or '/'))
 
 
 @app.route('/favicon.ico')
@@ -206,17 +229,36 @@ def favicon():
     return response
 
 
+_index_css_bundle_cache: Dict[tuple, tuple[str, str]] = {}
+
+
 @app.route('/assets/index.css')
 def bundled_index_css():
     """返回合并后的首页样式，避免代理层拦截 CSS @import 子请求。"""
     static_root = Path(app.static_folder)
+    sig = []
+    for filename in INDEX_CSS_FILES:
+        try:
+            st = (static_root / filename).stat()
+            sig.append((filename, st.st_mtime_ns, st.st_size))
+        except OSError:
+            sig.append((filename, 0, 0))
+    cache_key = tuple(sig)
+    cached = _index_css_bundle_cache.get(cache_key)
+    if cached:
+        combined_css, etag_hash = cached
+    else:
+        combined_css = '\n\n'.join(
+            (static_root / filename).read_text(encoding='utf-8')
+            for filename in INDEX_CSS_FILES
+        )
+        etag_hash = compute_static_assets_hash(INDEX_CSS_FILES)
+        if len(_index_css_bundle_cache) > 8:
+            _index_css_bundle_cache.clear()
+        _index_css_bundle_cache[cache_key] = (combined_css, etag_hash)
 
-    combined_css = '\n\n'.join(
-        (static_root / filename).read_text(encoding='utf-8')
-        for filename in INDEX_CSS_FILES
-    )
     response = Response(combined_css, mimetype='text/css')
-    response.headers['ETag'] = f'"index-{compute_static_assets_hash(INDEX_CSS_FILES)}"'
+    response.headers['ETag'] = f'"index-{etag_hash}"'
     if request.args.get('v'):
         response.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
     else:
@@ -323,6 +365,17 @@ def api_add_group():
     if not valid_parent:
         return jsonify({'success': False, 'error': parent_error})
 
+    try:
+        for label, p_url in (
+            ('主代理地址', proxy_url),
+            ('备用代理 1', fallback_proxy_url_1),
+            ('备用代理 2', fallback_proxy_url_2),
+        ):
+            if p_url:
+                validate_proxy_url_outbound(p_url, label)
+    except ValueError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 400
+
     group_id = add_group(name, description, color, proxy_url, fallback_proxy_url_1, fallback_proxy_url_2, sort_position, parent_id)
     if group_id:
         return jsonify({'success': True, 'message': '分组创建成功', 'group_id': group_id})
@@ -353,6 +406,17 @@ def api_update_group(group_id):
         parent_id = normalize_group_parent_id(parent_id_raw) if parent_id_provided else None
     except (TypeError, ValueError):
         return jsonify({'success': False, 'error': '分组参数无效'})
+
+    try:
+        for label, p_url in (
+            ('主代理地址', proxy_url),
+            ('备用代理 1', fallback_proxy_url_1),
+            ('备用代理 2', fallback_proxy_url_2),
+        ):
+            if p_url:
+                validate_proxy_url_outbound(p_url, label)
+    except ValueError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 400
 
     if parent_id_provided:
         valid_move, move_error = validate_group_move(group_id, parent_id)
@@ -431,23 +495,71 @@ def append_temp_email_export_sections(lines: List[str], temp_emails: List[Dict[s
     return exported_count
 
 
-@app.route('/api/groups/<int:group_id>/export')
+export_verify_tokens_lock = threading.Lock()
+EXPORT_VERIFY_MAX_ACTIVE_TOKENS = 2000
+
+
+def _get_or_init_export_session_id() -> str:
+    sid = str(session.get('_export_sid') or '').strip()
+    if not sid:
+        sid = secrets.token_urlsafe(16)
+        session['_export_sid'] = sid
+        session.modified = True
+    return sid
+
+
+def _extract_export_verify_token(json_payload: Optional[Dict[str, Any]] = None) -> str:
+    token = ''
+    if isinstance(json_payload, dict) and json_payload.get('verify_token'):
+        token = str(json_payload.get('verify_token') or '').strip()
+    if not token:
+        token = str(request.headers.get('X-Verify-Token') or '').strip()
+    if not token:
+        token = str(request.args.get('verify_token') or '').strip()
+    return token
+
+
+def consume_export_verify_token(verify_token: str):
+    """线程安全地消费一次性导出验证令牌，校验过期与当前登录会话绑定。"""
+    token = str(verify_token or '').strip()
+    if not token:
+        return False, (jsonify({'success': False, 'error': '需要二次验证', 'need_verify': True}), 401)
+
+    now = time.time()
+    with export_verify_tokens_lock:
+        token_data = export_verify_tokens.pop(token, None)
+        expired_tokens = [k for k, v in list(export_verify_tokens.items()) if float(v.get('expires', 0)) < now]
+        for expired_key in expired_tokens:
+            export_verify_tokens.pop(expired_key, None)
+
+    if not token_data:
+        return False, (jsonify({'success': False, 'error': '需要二次验证', 'need_verify': True}), 401)
+
+    if float(token_data.get('expires', 0)) < now:
+        return False, (jsonify({'success': False, 'error': '验证已过期，请重新验证', 'need_verify': True}), 401)
+
+    expected_version = str(token_data.get('login_session_version') or '')
+    actual_version = str(session.get('login_session_version') or get_login_session_version())
+    if expected_version and expected_version != actual_version:
+        return False, (jsonify({'success': False, 'error': '验证令牌与当前会话不匹配，请重新验证', 'need_verify': True}), 401)
+
+    expected_sid = str(token_data.get('session_id') or '')
+    actual_sid = str(session.get('_export_sid') or '')
+    if expected_sid and expected_sid != actual_sid:
+        return False, (jsonify({'success': False, 'error': '验证令牌与当前会话不匹配，请重新验证', 'need_verify': True}), 401)
+
+    return True, None
+
+
+@app.route('/api/groups/<int:group_id>/export', methods=['GET', 'POST'])
 @login_required
 def api_export_group(group_id):
     """导出分组下的所有邮箱账号为 TXT 文件（需要二次验证）"""
-    # 检查二次验证token（使用内存存储）
-    verify_token = request.args.get('verify_token')
-    import time
-    if not verify_token or verify_token not in export_verify_tokens:
-        return jsonify({'success': False, 'error': '需要二次验证', 'need_verify': True}), 401
-    
-    token_data = export_verify_tokens[verify_token]
-    if token_data['expires'] < time.time():
-        del export_verify_tokens[verify_token]
-        return jsonify({'success': False, 'error': '验证已过期，请重新验证', 'need_verify': True}), 401
-    
-    # 清除验证token（一次性使用）
-    del export_verify_tokens[verify_token]
+    data = request.get_json(silent=True) if request.method == 'POST' else None
+    verify_token = _extract_export_verify_token(data)
+    ok, error_response = consume_export_verify_token(verify_token)
+    if not ok:
+        return error_response
 
     group = get_group_by_id(group_id)
     if not group:
@@ -592,23 +704,15 @@ def build_all_groups_export_content() -> Dict[str, Any]:
     return build_group_export_content([group['id'] for group in groups])
 
 
-@app.route('/api/accounts/export')
+@app.route('/api/accounts/export', methods=['GET', 'POST'])
 @login_required
 def api_export_all_accounts():
     """导出所有邮箱账号为 TXT 文件（需要二次验证）"""
-    # 检查二次验证token（使用内存存储）
-    verify_token = request.args.get('verify_token')
-    import time
-    if not verify_token or verify_token not in export_verify_tokens:
-        return jsonify({'success': False, 'error': '需要二次验证', 'need_verify': True}), 401
-    
-    token_data = export_verify_tokens[verify_token]
-    if token_data['expires'] < time.time():
-        del export_verify_tokens[verify_token]
-        return jsonify({'success': False, 'error': '验证已过期，请重新验证', 'need_verify': True}), 401
-    
-    # 清除验证token（一次性使用）
-    del export_verify_tokens[verify_token]
+    data = request.get_json(silent=True) if request.method == 'POST' else None
+    verify_token = _extract_export_verify_token(data)
+    ok, error_response = consume_export_verify_token(verify_token)
+    if not ok:
+        return error_response
 
 
     # 使用 load_accounts 获取所有账号（自动解密）
@@ -649,30 +753,11 @@ def api_export_selected_accounts():
     data = request.get_json(silent=True) or {}
     group_ids = data.get('group_ids', [])
     account_ids = data.get('account_ids', [])
-    verify_token = data.get('verify_token')
+    verify_token = _extract_export_verify_token(data)
 
-    # 检查二次验证token（使用内存存储）
-    import time
-    if not verify_token or verify_token not in export_verify_tokens:
-        return jsonify({'success': False, 'error': '需要二次验证', 'need_verify': True}), 401
-    
-    token_data = export_verify_tokens[verify_token]
-    
-    # 检查是否过期
-    if token_data['expires'] < time.time():
-        del export_verify_tokens[verify_token]
-        return jsonify({'success': False, 'error': '验证已过期，请重新验证', 'need_verify': True}), 401
-    
-    # 可选：验证 IP 一致性（增强安全性）
-    client_ip = request.remote_addr
-    if client_ip:
-        client_ip = client_ip.split(',')[0].strip()
-    # 注意：由于 Cloudflare 可能使用不同边缘节点，IP 可能变化，暂不强制验证
-    # if token_data['ip'] != client_ip:
-    #     return jsonify({'success': False, 'error': 'IP 不匹配', 'need_verify': True}), 401
-    
-    # 清除验证token（一次性使用）
-    del export_verify_tokens[verify_token]
+    ok, error_response = consume_export_verify_token(verify_token)
+    if not ok:
+        return error_response
 
     if account_ids:
         export_payload = build_selected_account_export_content(account_ids)
@@ -730,9 +815,17 @@ def api_export_selected_accounts():
 @app.route('/api/export/verify', methods=['POST'])
 @login_required
 def api_generate_export_verify_token():
-    """生成导出验证token（二次验证）"""
-    data = request.json
-    password = data.get('password', '')
+    """生成导出验证token（二次验证，含速率限制与会话绑定）"""
+    client_ip = request.remote_addr
+    allowed, remaining_time = check_rate_limit(client_ip)
+    if not allowed:
+        return jsonify({
+            'success': False,
+            'error': f'验证失败次数过多，请在 {remaining_time} 秒后重试'
+        }), 429
+
+    data = request.get_json(silent=True) or {}
+    password = str(data.get('password', '') or '')
 
     # 验证密码
     db = get_db()
@@ -743,28 +836,33 @@ def api_generate_export_verify_token():
         return jsonify({'success': False, 'error': '系统配置错误'})
 
     if not verify_login_password(password):
+        record_login_failure(client_ip)
         return jsonify({'success': False, 'error': '密码错误'})
 
-    # 生成一次性验证token
+    reset_login_attempts(client_ip)
+
+    # 生成一次性验证token并绑定当前登录会话
     verify_token = secrets.token_urlsafe(32)
-    
-    # 使用 IP + 时间戳 作为用户标识（因为 session cookie 可能不可靠）
-    client_ip = request.remote_addr
-    if client_ip:
-        client_ip = client_ip.split(',')[0].strip()
-    
-    # 存储到内存字典（设置5分钟过期）
-    import time
-    export_verify_tokens[verify_token] = {
-        'ip': client_ip,
-        'expires': time.time() + 300  # 5分钟有效期
-    }
-    
-    # 清理过期的 token
+    session_id = _get_or_init_export_session_id()
+    session_version = str(session.get('login_session_version') or get_login_session_version())
+
     current_time = time.time()
-    expired_tokens = [k for k, v in export_verify_tokens.items() if v['expires'] < current_time]
-    for token in expired_tokens:
-        del export_verify_tokens[token]
+    with export_verify_tokens_lock:
+        expired_tokens = [k for k, v in list(export_verify_tokens.items()) if float(v.get('expires', 0)) < current_time]
+        for expired_key in expired_tokens:
+            export_verify_tokens.pop(expired_key, None)
+        if len(export_verify_tokens) >= EXPORT_VERIFY_MAX_ACTIVE_TOKENS:
+            oldest_key = min(
+                export_verify_tokens,
+                key=lambda k: float(export_verify_tokens[k].get('expires', 0)),
+            )
+            export_verify_tokens.pop(oldest_key, None)
+        export_verify_tokens[verify_token] = {
+            'ip': client_ip,
+            'session_id': session_id,
+            'login_session_version': session_version,
+            'expires': current_time + 300,  # 5分钟有效期
+        }
 
     return jsonify({'success': True, 'verify_token': verify_token})
 
@@ -922,7 +1020,8 @@ def api_start_project():
     except ValueError as exc:
         return jsonify({'success': False, 'error': str(exc)}), 400
     except Exception as exc:
-        return jsonify({'success': False, 'error': str(exc)}), 500
+        app.logger.exception('api_start_project failed: %s', sanitize_error_details(str(exc)))
+        return jsonify({'success': False, 'error': '启动项目失败，请稍后重试'}), 500
 
 
 @app.route('/api/projects/<project_key>/accounts', methods=['GET'])
@@ -950,7 +1049,8 @@ def api_claim_project_account(project_key):
     except ValueError as exc:
         return jsonify({'success': False, 'error': str(exc)}), 400
     except Exception as exc:
-        return jsonify({'success': False, 'error': str(exc)}), 500
+        app.logger.exception('api_claim_project_account failed: %s', sanitize_error_details(str(exc)))
+        return jsonify({'success': False, 'error': '领取项目邮箱失败，请稍后重试'}), 500
 
     if not account:
         return jsonify({'success': False, 'error': '没有可领取的项目邮箱'}), 200
@@ -1148,7 +1248,8 @@ def api_batch_update_account_group():
             'message': f'已将 {len(account_ids)} 个账号移动到「{group["name"]}」分组'
         })
     except Exception as e:
-        return jsonify({'success': False, 'error': str(e)})
+        app.logger.exception('api_batch_update_account_group failed: %s', sanitize_error_details(str(e)))
+        return jsonify({'success': False, 'error': '批量更新分组失败'})
 
 
 @app.route('/api/accounts/batch-update-proxy', methods=['POST'])
@@ -1156,11 +1257,25 @@ def api_batch_update_account_group():
 def api_batch_update_account_proxy():
     """批量更新账号级代理配置"""
     data = request.json or {}
+    proxy_url = str(data.get('proxy_url', '') or '').strip()
+    fallback_proxy_url_1 = str(data.get('fallback_proxy_url_1', '') or '').strip()
+    fallback_proxy_url_2 = str(data.get('fallback_proxy_url_2', '') or '').strip()
+    try:
+        for label, p_url in (
+            ('主代理地址', proxy_url),
+            ('备用代理 1', fallback_proxy_url_1),
+            ('备用代理 2', fallback_proxy_url_2),
+        ):
+            if p_url:
+                validate_proxy_url_outbound(p_url, label)
+    except ValueError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 400
+
     result = update_accounts_proxy_by_ids(
         data.get('account_ids', []),
-        str(data.get('proxy_url', '') or '').strip(),
-        str(data.get('fallback_proxy_url_1', '') or '').strip(),
-        str(data.get('fallback_proxy_url_2', '') or '').strip(),
+        proxy_url,
+        fallback_proxy_url_1,
+        fallback_proxy_url_2,
     )
     if not result.get('success'):
         return jsonify(result)
@@ -1363,6 +1478,19 @@ def api_add_account():
     
     if not account_str:
         return jsonify({'success': False, 'error': '请输入账号信息'})
+
+    try:
+        for label, p_url in (
+            ('主代理地址', proxy_url),
+            ('备用代理 1', fallback_proxy_url_1),
+            ('备用代理 2', fallback_proxy_url_2),
+        ):
+            if p_url:
+                validate_proxy_url_outbound(p_url, label)
+        if imap_host:
+            validate_outbound_host(imap_host, '邮件服务器地址')
+    except ValueError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 400
     
     # 支持批量导入（多行）
     lines = account_str.strip().split('\n')
@@ -1378,6 +1506,12 @@ def api_add_account():
             line, account_format, provider, imap_host, imap_port, account_type
         )
         if parsed:
+            parsed_host = str(parsed.get('imap_host') or '').strip()
+            if parsed_host and parsed.get('provider') == 'custom':
+                try:
+                    validate_outbound_host(parsed_host, '自定义邮件服务器地址')
+                except ValueError as exc:
+                    return jsonify({'success': False, 'error': str(exc)}), 400
             parsed_accounts.append(parsed)
         else:
             invalid_count += 1
@@ -1509,6 +1643,19 @@ def api_update_account(account_id):
         _, alias_errors = validate_account_aliases(account_id, email_addr, aliases)
         if alias_errors:
             return jsonify({'success': False, 'error': '；'.join(alias_errors), 'errors': alias_errors})
+
+    try:
+        for label, p_url in (
+            ('主代理地址', proxy_url),
+            ('备用代理 1', fallback_proxy_url_1),
+            ('备用代理 2', fallback_proxy_url_2),
+        ):
+            if p_url:
+                validate_proxy_url_outbound(p_url, label)
+        if not is_outlook and provider == 'custom' and imap_host:
+            validate_outbound_host(imap_host, '自定义邮件服务器地址')
+    except ValueError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 400
 
     if update_account(
         account_id, email_addr, password, client_id, refresh_token, group_id, sort_order, remark, status,

@@ -103,8 +103,8 @@ def run_windows_desktop(access_url: str, host: str, port: int) -> None:
 
 def main():
     port = int(os.getenv("PORT", 5000))
-    host = os.getenv("HOST", "127.0.0.1" if is_frozen() else "0.0.0.0")
-    debug = os.getenv("FLASK_ENV", "production") != "production"
+    host = os.getenv("HOST", "127.0.0.1")
+    debug = (os.getenv("FLASK_DEBUG") or "").strip().lower() in {"1", "true", "yes", "on"}
     access_host = "127.0.0.1" if host in ("0.0.0.0", "::") else host
     access_url = f"http://{access_host}:{port}"
 

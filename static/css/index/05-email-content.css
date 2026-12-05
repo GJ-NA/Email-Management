@@ -1243,10 +1243,34 @@
         .email-detail-body {
             flex: 1 0 auto;
             min-height: 0;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* 当信纸内为隔离沙箱 HTML iframe 时，铺满视口并在 iframe 内单层顺滑滚动 */
+        .email-detail-sheet:has(#emailBodyFrame) {
+            overflow-y: auto;
+        }
+
+        .email-detail-sheet:has(#emailBodyFrame) #emailDetail,
+        .email-detail-sheet:has(#emailBodyFrame) .email-detail-container,
+        .email-detail-sheet:has(#emailBodyFrame) .email-detail-paper {
+            flex: 1 1 0;
+            height: 100%;
+            min-height: 100%;
+        }
+
+        .email-detail-sheet:has(#emailBodyFrame) .email-detail-body {
+            flex: 1 1 0;
+            min-height: 360px;
+            display: flex;
+            flex-direction: column;
         }
 
         #emailBodyFrame {
             width: 100%;
+            flex: 1 1 0;
+            height: 100%;
             min-height: 360px;
             border: 1px solid rgba(255, 255, 255, 0.72);
             border-radius: 14px;
@@ -1451,13 +1475,27 @@
 
         .fullscreen-email-content {
             flex: 1;
+            min-height: 0;
             overflow-y: auto;
             background-color: #ffffff;
             color: #111827;
             padding: 28px;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .fullscreen-email-content:has(iframe) {
+            overflow: hidden;
         }
 
         .fullscreen-email-content iframe {
+            flex: 1 1 0;
+            width: 100%;
+            min-height: 420px;
+            height: 100%;
+            border: none;
+            display: block;
+        }
             width: 100%;
             border: none;
             background: #ffffff;

@@ -48,6 +48,8 @@
                 </svg>';
         }
 
+        const editSecretValuesStore = new WeakMap();
+
         function resetEditSecretInput(inputId, buttonId, hasSavedValue, secretValue, emptyPlaceholder = '') {
             const input = document.getElementById(inputId);
             const button = document.getElementById(buttonId);
@@ -58,7 +60,8 @@
             input.placeholder = hasSavedValue ? '' : emptyPlaceholder;
             input.dataset.secretHasSaved = hasSavedValue ? 'true' : 'false';
             input.dataset.secretLoaded = hasSavedValue ? 'false' : 'true';
-            input.dataset.secretValue = hasSavedValue ? (secretValue || '') : '';
+            delete input.dataset.secretValue;
+            editSecretValuesStore.set(input, hasSavedValue ? (secretValue || '') : '');
             input.dataset.secretMask = mask;
             input.dataset.secretRevealed = 'false';
             if (button) {
@@ -85,7 +88,7 @@
                 button.setAttribute('aria-label', showLabel);
                 button.innerHTML = getSecretEyeIcon(true);
             } else {
-                input.value = input.dataset.secretValue || '';
+                input.value = editSecretValuesStore.get(input) || '';
                 input.dataset.secretRevealed = 'true';
                 input.dataset.secretLoaded = 'true';
                 button.title = hideLabel;

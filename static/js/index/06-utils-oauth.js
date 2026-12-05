@@ -408,12 +408,14 @@
                     html += `<div class="command-palette__group-label">${escapeHtml(currentGroup)}</div>`;
                 }
                 const isActive = index === commandPaletteActiveIndex;
+                const rawDot = String(item.dot || '').trim();
+                const safeDot = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(rawDot) ? rawDot : '#2563eb';
                 html += `
                     <button type="button" class="command-palette__item ${isActive ? 'is-active' : ''}"
                         role="option" aria-selected="${isActive ? 'true' : 'false'}"
                         data-cmd-index="${index}">
                         <span class="command-palette__item-main">
-                            <span class="command-palette__item-dot" style="background:${escapeHtml(item.dot || '#2563eb')}"></span>
+                            <span class="command-palette__item-dot" style="background:${safeDot}"></span>
                             <span class="command-palette__item-title">${escapeHtml(item.title)}</span>
                         </span>
                         ${item.meta ? `<span class="command-palette__item-meta">${escapeHtml(item.meta)}</span>` : ''}

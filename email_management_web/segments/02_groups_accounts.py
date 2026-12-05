@@ -10,9 +10,11 @@ if TYPE_CHECKING:
 
 
 def get_cloudflare_admin_password() -> str:
-    """获取 Cloudflare Temp Email 管理密码"""
-    password = get_setting('cloudflare_admin_password')
-    return password if password is not None else CLOUDFLARE_ADMIN_PASSWORD
+    """获取 Cloudflare Temp Email 管理密码（支持密文自动解密）"""
+    raw_value = get_setting('cloudflare_admin_password', None)
+    if raw_value is None:
+        return CLOUDFLARE_ADMIN_PASSWORD
+    return get_setting_decrypted('cloudflare_admin_password', '')
 
 
 # ==================== 分组操作 ====================
@@ -59,13 +61,37 @@ def is_default_group_row(group: Optional[Dict]) -> bool:
     return bool(group and int(group.get('id') or 0) == DEFAULT_GROUP_ID)
 
 
+def _decrypt_stored_proxy_url(value: Any) -> str:
+    raw = str(value or '').strip()
+    if not raw:
+        return ''
+    try:
+        return str(decrypt_data(raw) or '').strip()
+    except Exception:
+        return ''
+
+
+def _encrypt_stored_proxy_url(value: Any) -> str:
+    raw = str(value or '').strip()
+    if not raw:
+        return ''
+    return encrypt_data(raw)
+
+
+def _decrypt_group_proxy_fields(group: Dict[str, Any]) -> Dict[str, Any]:
+    for field in ('proxy_url', 'fallback_proxy_url_1', 'fallback_proxy_url_2'):
+        if field in group:
+            group[field] = _decrypt_stored_proxy_url(group.get(field))
+    return group
+
+
 def group_has_proxy_config(group_row: Optional[Dict[str, Any]]) -> bool:
     if not group_row:
         return False
     return any([
-        str(group_row.get('proxy_url', '') or '').strip(),
-        str(group_row.get('fallback_proxy_url_1', '') or '').strip(),
-        str(group_row.get('fallback_proxy_url_2', '') or '').strip(),
+        _decrypt_stored_proxy_url(group_row.get('proxy_url', '')),
+        _decrypt_stored_proxy_url(group_row.get('fallback_proxy_url_1', '')),
+        _decrypt_stored_proxy_url(group_row.get('fallback_proxy_url_2', '')),
     ])
 
 
@@ -83,6 +109,7 @@ def load_groups() -> List[Dict]:
     ''')
     groups = [dict(row) for row in cursor.fetchall()]
     for group in groups:
+        _decrypt_group_proxy_fields(group)
         group['color'] = normalize_hex_color(group.get('color'))
         group['descendant_account_count'] = get_group_account_count(group['id'], recursive=True)
     return groups
@@ -96,6 +123,7 @@ def get_group_by_id(group_id: int, db=None) -> Optional[Dict]:
     if not row:
         return None
     group = dict(row)
+    _decrypt_group_proxy_fields(group)
     group['color'] = normalize_hex_color(group.get('color'))
     return group
 
@@ -322,8 +350,11 @@ def add_group(name: str, description: str = '', color: str = '#1a1a1a',
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             ''',
             (
-                name, description, color, proxy_url or '', fallback_proxy_url_1 or '',
-                fallback_proxy_url_2 or '', 999999, normalized_parent_id, level
+                name, description, color,
+                _encrypt_stored_proxy_url(proxy_url),
+                _encrypt_stored_proxy_url(fallback_proxy_url_1),
+                _encrypt_stored_proxy_url(fallback_proxy_url_2),
+                999999, normalized_parent_id, level
             )
         )
         group_id = cursor.lastrowid
@@ -362,8 +393,11 @@ def update_group(group_id: int, name: str, description: str, color: str,
                 fallback_proxy_url_2 = ?, parent_id = ?, level = ?
             WHERE id = ?
         ''', (
-            name, description, color, proxy_url or '', fallback_proxy_url_1 or '',
-            fallback_proxy_url_2 or '', target_parent_id, target_level, group_id
+            name, description, color,
+            _encrypt_stored_proxy_url(proxy_url),
+            _encrypt_stored_proxy_url(fallback_proxy_url_1),
+            _encrypt_stored_proxy_url(fallback_proxy_url_2),
+            target_parent_id, target_level, group_id
         ))
         rebuild_group_levels(group_id, db)
         if not set_group_position(group_id, sort_position, db, target_parent_id):
@@ -1172,6 +1206,9 @@ def resolve_account_record(row: sqlite3.Row, matched_alias: str = '',
             account['imap_password'] = decrypt_data(account['imap_password'])
         except Exception:
             pass
+    for proxy_field in ('proxy_url', 'fallback_proxy_url_1', 'fallback_proxy_url_2'):
+        if proxy_field in account:
+            account[proxy_field] = _decrypt_stored_proxy_url(account.get(proxy_field))
     account['provider'] = normalize_provider(account.get('provider'), account.get('email', ''))
     account['account_type'] = normalize_mail_account_type(
         account.get('account_type'), account['provider'], account.get('email', '')
@@ -1316,9 +1353,9 @@ def get_account_override_proxy_config(account: Optional[Dict[str, Any]]) -> Dict
     if not account:
         return get_empty_proxy_config()
     return {
-        'proxy_url': str(account.get('proxy_url', '') or '').strip(),
-        'fallback_proxy_url_1': str(account.get('fallback_proxy_url_1', '') or '').strip(),
-        'fallback_proxy_url_2': str(account.get('fallback_proxy_url_2', '') or '').strip(),
+        'proxy_url': _decrypt_stored_proxy_url(account.get('proxy_url', '')),
+        'fallback_proxy_url_1': _decrypt_stored_proxy_url(account.get('fallback_proxy_url_1', '')),
+        'fallback_proxy_url_2': _decrypt_stored_proxy_url(account.get('fallback_proxy_url_2', '')),
     }
 
 
@@ -1551,9 +1588,9 @@ def build_account_insert_values(email_addr: str, password: str, client_id: str =
         encrypted_imap_password,
         1 if forward_enabled else 0,
         datetime.now(timezone.utc).isoformat() if forward_enabled else None,
-        str(proxy_url or '').strip(),
-        str(fallback_proxy_url_1 or '').strip(),
-        str(fallback_proxy_url_2 or '').strip(),
+        _encrypt_stored_proxy_url(proxy_url),
+        _encrypt_stored_proxy_url(fallback_proxy_url_1),
+        _encrypt_stored_proxy_url(fallback_proxy_url_2),
     )
 
 
@@ -1754,9 +1791,9 @@ def update_account(account_id: int, email_addr: str, password: str, client_id: s
         encrypted_refresh_token = encrypt_data(refresh_token) if refresh_token else refresh_token
         encrypted_imap_password = encrypt_data(imap_password) if imap_password else imap_password
         normalized_sort_order = parse_account_sort_order_input(sort_order)
-        normalized_proxy_url = str(proxy_url or '').strip()
-        normalized_fallback_proxy_url_1 = str(fallback_proxy_url_1 or '').strip()
-        normalized_fallback_proxy_url_2 = str(fallback_proxy_url_2 or '').strip()
+        normalized_proxy_url = _encrypt_stored_proxy_url(proxy_url)
+        normalized_fallback_proxy_url_1 = _encrypt_stored_proxy_url(fallback_proxy_url_1)
+        normalized_fallback_proxy_url_2 = _encrypt_stored_proxy_url(fallback_proxy_url_2)
         provider_meta = get_provider_meta(provider, email_addr)
         normalized_provider = provider_meta['key']
         normalized_account_type = normalize_mail_account_type(
@@ -3034,9 +3071,9 @@ def update_accounts_proxy_by_ids(account_ids: List[int], proxy_url: str = '',
     updated_rows = [
         row for row in rows
         if (
-            str(row['proxy_url'] or '') != target_proxy_url
-            or str(row['fallback_proxy_url_1'] or '') != target_fallback_proxy_url_1
-            or str(row['fallback_proxy_url_2'] or '') != target_fallback_proxy_url_2
+            _decrypt_stored_proxy_url(row['proxy_url']) != target_proxy_url
+            or _decrypt_stored_proxy_url(row['fallback_proxy_url_1']) != target_fallback_proxy_url_1
+            or _decrypt_stored_proxy_url(row['fallback_proxy_url_2']) != target_fallback_proxy_url_2
         )
     ]
     updated_ids = [row['id'] for row in updated_rows]
@@ -3056,9 +3093,9 @@ def update_accounts_proxy_by_ids(account_ids: List[int], proxy_url: str = '',
                 WHERE id IN ({update_placeholders})
                 ''',
                 [
-                    target_proxy_url,
-                    target_fallback_proxy_url_1,
-                    target_fallback_proxy_url_2,
+                    _encrypt_stored_proxy_url(target_proxy_url),
+                    _encrypt_stored_proxy_url(target_fallback_proxy_url_1),
+                    _encrypt_stored_proxy_url(target_fallback_proxy_url_2),
                 ] + updated_ids
             )
             db.commit()

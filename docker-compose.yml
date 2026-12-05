@@ -4,24 +4,38 @@ services:
     image: ghcr.io/gj-na/email-management:latest
     container_name: email-management
     ports:
-      - "5000:5000"
+      # 默认仅绑定本机回环地址，建议前置 Nginx / Caddy / Cloudflare Tunnel 提供 HTTPS；
+      # 若明确需要宿主机局域网/公网直连，可改为 "5000:5000"
+      - "127.0.0.1:5000:5000"
     volumes:
       - ./data:/app/data
       # 可选：仅在明确需要网页一键在线更新且信任当前宿主机环境时取消注释（挂载 docker.sock 具备高权限）
       # - /var/run/docker.sock:/var/run/docker.sock
     environment:
+      # 生产环境启动时将强制校验：请务必替换为强随机 SECRET_KEY（>=16位）与强 LOGIN_PASSWORD（>=8位）
       - LOGIN_PASSWORD=replace-with-strong-password
       - SECRET_KEY=replace-with-long-random-secret
+      # 可选：独立数据加密密钥，与 Session 签名密钥隔离
+      # - DATA_ENCRYPTION_KEY=replace-with-separate-encryption-secret
       - DATABASE_PATH=/app/data/outlook_accounts.db
       - FLASK_ENV=production
       - DOCKER_UPDATE_ENABLED=false
+      - BLOCK_PRIVATE_OUTBOUND_HOSTS=true
       # - DOCKER_UPDATE_CONTAINER=email-management
-      # 公网 HTTPS 部署建议开启以下安全选项
+      # 公网 HTTPS 反代部署请开启以下安全选项
       # - SESSION_COOKIE_SECURE=true
-      # - BLOCK_PRIVATE_OUTBOUND_HOSTS=true
+      # - TRUSTED_PROXY_IPS=127.0.0.1,::1
+      # 可选：若需浏览器跨域调用 /api/external/*，按逗号配置明确白名单 Origin
+      # - EXTERNAL_API_CORS_ORIGINS=https://app.example.com
       # 可选：在较新的 Docker daemon / socket 代理环境中显式指定 API 版本
       # - DOCKER_UPDATE_API_VERSION=1.52
       # 可选：让界面 OAuth 助手使用你自己的 Azure 应用
       # - OAUTH_CLIENT_ID=your-azure-application-client-id
       # - OAUTH_REDIRECT_URI=http://localhost:8080
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:5000/login"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
     restart: unless-stopped

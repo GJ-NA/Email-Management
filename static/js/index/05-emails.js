@@ -1498,7 +1498,7 @@
                                 ${hasAttachments ? '<span class="email-attachment-indicator" title="含附件" aria-label="含附件">📎</span>' : ''}
                                 ${sourceLabel ? `<span class="email-folder-badge email-folder-badge--${escapeHtml(String(email.folder || '').toLowerCase())}">${escapeHtml(sourceLabel)}</span>` : ''}
                             </div>
-                            <div class="email-date">${formatDate(email.date)}</div>
+                            <div class="email-date">${escapeHtml(formatDate(email.date))}</div>
                         </div>
                         <div class="email-subject">${escapeHtml(email.subject || '无主题')}</div>
                         <div class="email-preview">${escapeHtml((email.body_preview || '').trim() || '暂无预览内容')}</div>
@@ -2278,7 +2278,7 @@
                 (email.body && (email.body.includes('<html') || email.body.includes('<div') || email.body.includes('<p>')));
 
             const bodyContent = isHtml
-                ? `<iframe id="emailBodyFrame" sandbox="allow-same-origin" onload="adjustIframeHeight(this)"></iframe>`
+                ? `<iframe id="emailBodyFrame" sandbox="allow-popups allow-popups-to-escape-sandbox" onload="adjustIframeHeight(this)"></iframe>`
                 : `<div class="email-body-text">${escapeHtml(email.body)}</div>`;
 
             const detailMetaRows = `
@@ -2298,7 +2298,7 @@
                 ` : ''}
                 <div class="email-detail-meta-row">
                     <span class="email-detail-meta-label">时间</span>
-                    <span class="email-detail-meta-value">${formatDate(email.date)}</span>
+                    <span class="email-detail-meta-value">${escapeHtml(formatDate(email.date))}</span>
                 </div>
             `;
 
@@ -2328,7 +2328,7 @@
                     <div class="email-detail-meta-inline">
                         <span class="email-detail-meta-inline__from">${escapeHtml(email.from || '未知发件人')}</span>
                         <span class="email-detail-meta-inline__dot"></span>
-                        <span class="email-detail-meta-inline__time">${formatDate(email.date)}</span>
+                        <span class="email-detail-meta-inline__time">${escapeHtml(formatDate(email.date))}</span>
                     </div>
                     <details class="email-detail-meta-collapsible">
                         <summary class="email-detail-meta-collapsible__summary">查看邮件信息</summary>
@@ -2380,62 +2380,198 @@
                 detailSheet.scrollTop = 0;
             }
 
-            // 如果是 HTML 内容，设置 iframe 内容
+            // 如果是 HTML 内容，设置沙箱隔离 iframe 内容（始终经 DOMPurify 净化，绝不绕过过滤）
             if (isHtml) {
                 const iframe = document.getElementById('emailBodyFrame');
                 if (iframe) {
-                    let sanitizedBody;
-                    if (isTrustedMode) {
-                        sanitizedBody = email.body; // 信任模式：不过滤
-                    } else if (window.DOMPurify && typeof window.DOMPurify.sanitize === 'function') {
-                        // 使用 DOMPurify 净化 HTML 内容，防止 XSS 攻击
-                        sanitizedBody = window.DOMPurify.sanitize(email.body, {
-                            ALLOWED_TAGS: ['a', 'b', 'i', 'u', 'strong', 'em', 'p', 'br', 'div', 'span', 'img', 'table', 'tr', 'td', 'th', 'thead', 'tbody', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'pre', 'code'],
-                            ALLOWED_ATTR: ['href', 'src', 'alt', 'title', 'style', 'class', 'width', 'height', 'align', 'border', 'cellpadding', 'cellspacing'],
-                            ALLOW_DATA_ATTR: false,
-                            FORBID_TAGS: ['script', 'style', 'iframe', 'object', 'embed', 'form', 'input', 'button'],
-                            FORBID_ATTR: ['onerror', 'onload', 'onclick', 'onmouseover', 'onfocus', 'onblur']
-                        });
-                    } else {
-                        // 离线或 CDN 不可用时降级为纯文本转义，防止未净化 HTML 直接注入
-                        sanitizedBody = `<pre style="white-space:pre-wrap;word-break:break-word;">${escapeHtml(email.body || '')}</pre>`;
-                    }
-
-                    const htmlContent = `
-                        <!DOCTYPE html>
-                        <html>
-                        <head>
-                            <meta charset="UTF-8">
-                            <style>
-                                html {
-                                    height: auto;
-                                }
-                                body {
-                                    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-                                    font-size: 15px;
-                                    line-height: 1.6;
-                                    color: #333;
-                                    margin: 0;
-                                    padding: 0;
-                                    background-color: #ffffff;
-                                    height: auto;
-                                    overflow-x: auto;
-                                }
-                                img {
-                                    max-width: 100%;
-                                    height: auto;
-                                }
-                                a {
-                                    color: #0078d4;
-                                }
-                            </style>
-                        </head>
-                        <body>${sanitizedBody}</body>
-                        </html>
-                    `;
-                    iframe.srcdoc = htmlContent;
+                    iframe.srcdoc = buildSanitizedEmailSrcdoc(email.body || '', Boolean(isTrustedMode));
                 }
             }
+        }
+
+        function sanitizeEmailInlineCss(rawStyle) {
+            const cleaned = String(rawStyle || '').replace(/\/\*[\s\S]*?\*\//g, '');
+            if (!cleaned.trim()) {
+                return '';
+            }
+            const safeDeclarations = [];
+            cleaned.split(';').forEach(decl => {
+                const trimmed = decl.trim();
+                if (!trimmed) {
+                    return;
+                }
+                const colonIdx = trimmed.indexOf(':');
+                if (colonIdx <= 0) {
+                    return;
+                }
+                const prop = trimmed.slice(0, colonIdx).trim().toLowerCase();
+                const val = trimmed.slice(colonIdx + 1).trim();
+                if (!prop || !val || !/^[a-z-]+$/.test(prop)) {
+                    return;
+                }
+                if (/(?:url|expression|image-set)\s*\(|@import|-moz-binding|behavior\s*:|javascript\s*:|vbscript\s*:|data\s*:/i.test(val)) {
+                    return;
+                }
+                if (prop === 'position' && /^(?:fixed|sticky)\b/i.test(val)) {
+                    return;
+                }
+                if (prop === 'behavior' || prop === '-moz-binding') {
+                    return;
+                }
+                safeDeclarations.push(`${prop}: ${val}`);
+            });
+            return safeDeclarations.join('; ');
+        }
+
+        function buildSanitizedEmailSrcdoc(rawHtml, allowExternalImages = false) {
+            const sourceHtml = String(rawHtml || '');
+            let sanitizedBody = '';
+            let blockedRemoteImages = 0;
+
+            if (window.DOMPurify && typeof window.DOMPurify.sanitize === 'function') {
+                const safeDataImageRe = /^data:image\/(?:png|jpe?g|gif|webp);base64,[a-z0-9+/=\s]+$/i;
+                const safeExternalUrlRe = /^https?:\/\//i;
+                const safeLinkRe = /^(?:https?:\/\/|mailto:)/i;
+                const hook = (node) => {
+                    if (!node || typeof node.hasAttribute !== 'function') {
+                        return;
+                    }
+                    if (node.hasAttribute('style')) {
+                        const safeCss = sanitizeEmailInlineCss(node.getAttribute('style'));
+                        if (safeCss) {
+                            node.setAttribute('style', safeCss);
+                        } else {
+                            node.removeAttribute('style');
+                        }
+                    }
+                    const tagName = String(node.tagName || '').toUpperCase();
+                    if (tagName === 'A') {
+                        const href = String(node.getAttribute('href') || '').trim();
+                        if (href && safeLinkRe.test(href)) {
+                            node.setAttribute('target', '_blank');
+                            node.setAttribute('rel', 'noopener noreferrer');
+                        } else {
+                            node.removeAttribute('href');
+                            node.removeAttribute('target');
+                            node.removeAttribute('rel');
+                        }
+                    } else if (tagName === 'IMG') {
+                        const src = String(node.getAttribute('src') || '').trim();
+                        if (!src) {
+                            node.removeAttribute('src');
+                            return;
+                        }
+                        if (safeDataImageRe.test(src)) {
+                            node.setAttribute('referrerpolicy', 'no-referrer');
+                            node.setAttribute('loading', 'lazy');
+                            return;
+                        }
+                        if (safeExternalUrlRe.test(src)) {
+                            if (allowExternalImages) {
+                                node.setAttribute('referrerpolicy', 'no-referrer');
+                                node.setAttribute('loading', 'lazy');
+                            } else {
+                                blockedRemoteImages += 1;
+                                node.removeAttribute('src');
+                                const altText = String(node.getAttribute('alt') || '').trim();
+                                node.setAttribute('alt', altText || '[已拦截远程图片]');
+                            }
+                            return;
+                        }
+                        node.removeAttribute('src');
+                    }
+                };
+
+                try {
+                    window.DOMPurify.addHook('afterSanitizeAttributes', hook);
+                    sanitizedBody = window.DOMPurify.sanitize(sourceHtml, {
+                        USE_PROFILES: { html: true },
+                        ALLOWED_TAGS: [
+                            'a', 'b', 'i', 'u', 'strong', 'em', 'p', 'br', 'div', 'span', 'img',
+                            'table', 'tr', 'td', 'th', 'thead', 'tbody', 'tfoot', 'ul', 'ol', 'li',
+                            'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'pre', 'code', 'hr',
+                            'center', 'small', 'sub', 'sup', 's', 'del', 'ins', 'font'
+                        ],
+                        ALLOWED_ATTR: [
+                            'href', 'src', 'alt', 'title', 'style', 'class', 'width', 'height',
+                            'align', 'valign', 'bgcolor', 'color', 'border', 'cellpadding',
+                            'cellspacing', 'colspan', 'rowspan', 'target', 'rel', 'referrerpolicy', 'loading'
+                        ],
+                        ALLOW_DATA_ATTR: false,
+                        FORBID_TAGS: [
+                            'script', 'style', 'iframe', 'object', 'embed', 'form', 'input', 'button',
+                            'textarea', 'select', 'meta', 'base', 'link', 'svg', 'math', 'audio', 'video', 'source'
+                        ],
+                        FORBID_ATTR: ['onerror', 'onload', 'onclick', 'onmouseover', 'onfocus', 'onblur', 'srcset', 'formaction']
+                    });
+                } finally {
+                    window.DOMPurify.removeHook('afterSanitizeAttributes');
+                }
+            } else {
+                // 离线或库不可用时降级为纯文本转义，防止未净化 HTML 直接注入
+                sanitizedBody = `<pre style="white-space:pre-wrap;word-break:break-word;">${escapeHtml(sourceHtml)}</pre>`;
+            }
+
+            const blockedNoticeHtml = blockedRemoteImages > 0
+                ? `<div class="mail-remote-img-notice">已默认拦截 ${blockedRemoteImages} 张远程图片以保护隐私与防追踪，如需查看请勾选右上角「加载外链」。</div>`
+                : '';
+
+            return `<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="referrer" content="no-referrer">
+    <style>
+        html {
+            height: 100%;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+            font-size: 15px;
+            line-height: 1.65;
+            color: #1e293b;
+            margin: 0;
+            padding: 18px 22px 28px;
+            background-color: #ffffff;
+            min-height: 100%;
+            box-sizing: border-box;
+            overflow-x: auto;
+            overflow-y: auto;
+            word-break: break-word;
+        }
+        img {
+            max-width: 100%;
+            height: auto;
+        }
+        img:not([src]) {
+            display: inline-block;
+            padding: 2px 6px;
+            border-radius: 6px;
+            border: 1px dashed #cbd5e1;
+            background: #f8fafc;
+            color: #64748b;
+            font-size: 12px;
+        }
+        table {
+            max-width: 100%;
+        }
+        a {
+            color: #0284c7;
+        }
+        .mail-remote-img-notice {
+            margin: 0 0 14px;
+            padding: 8px 12px;
+            border-radius: 10px;
+            background: #f0f9ff;
+            border: 1px solid #bae6fd;
+            color: #0369a1;
+            font-size: 12.5px;
+            line-height: 1.5;
+        }
+    </style>
+</head>
+<body>${blockedNoticeHtml}${sanitizedBody}</body>
+</html>`;
         }
 
         function measureIframeContentHeight(iframe) {
@@ -2551,23 +2687,22 @@
                 const textContent = emailBody.querySelector('.email-body-text');
 
                 if (iframe) {
-                    // 如果是 HTML 邮件，创建新的受沙箱隔离 iframe
+                    // 如果是 HTML 邮件，创建新的零同源权限沙箱隔离 iframe
                     const newIframe = document.createElement('iframe');
                     newIframe.id = 'fullscreenEmailBodyFrame';
-                    newIframe.setAttribute('sandbox', 'allow-same-origin');
+                    newIframe.setAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox');
                     newIframe.style.width = '100%';
                     newIframe.style.border = 'none';
                     newIframe.style.backgroundColor = '#ffffff';
 
-                    // 复制原 iframe 的内容
-                    if (iframe.contentDocument) {
-                        const htmlContent = iframe.contentDocument.documentElement.outerHTML;
-                        newIframe.srcdoc = htmlContent;
+                    if (currentEmailDetail && typeof currentEmailDetail.body === 'string') {
+                        newIframe.srcdoc = buildSanitizedEmailSrcdoc(currentEmailDetail.body, Boolean(isTrustedMode));
+                    } else if (iframe.srcdoc) {
+                        newIframe.srcdoc = iframe.srcdoc;
                     }
 
                     content.appendChild(newIframe);
 
-                    // 调整 iframe 高度
                     newIframe.onload = function () {
                         adjustFullscreenIframeHeight(newIframe);
                     };
@@ -2591,7 +2726,7 @@
         async function toggleTrustMode(checkbox) {
             updateTrustToggleState(checkbox);
             if (checkbox.checked) {
-                if (await showConfirmModal('⚠️ 警告：启用信任模式将直接显示邮件原始内容，不进行任何安全过滤。\n\n这可能包含恶意脚本或不安全的内容。您确定要继续吗？', { title: '启用信任模式', confirmText: '确认启用' })) {
+                if (await showConfirmModal('启用「加载外链」将允许加载邮件中的远程图片（脚本与危险标签仍会被严格拦截）。\n\n注意：加载远程图片可能会向发件方图片服务器暴露您的访问时间或网络地址。确定继续吗？', { title: '加载邮件外链图片', confirmText: '确认加载', danger: false })) {
                     isTrustedMode = true;
                     if (currentEmailDetail) {
                         renderEmailDetail(currentEmailDetail);
@@ -2842,9 +2977,32 @@
             }
         }
 
-        // 退出登录
+        // 退出登录（POST + CSRF，并清理本地运维缓存）
         async function logout() {
             if (await showConfirmModal('确定要退出登录吗？', { title: '退出登录', confirmText: '确认退出', danger: false })) {
-                window.location.href = '/logout';
+                try {
+                    await fetch('/logout', {
+                        method: 'POST',
+                        headers: { 'Accept': 'application/json' },
+                    });
+                } catch (e) {
+                    // 忽略网络错误，仍继续跳转登录页
+                }
+                try {
+                    const keysToRemove = [
+                        'outlook_refresh_runtime_logs',
+                        'outlook_refresh_runtime_log_summary',
+                        'outlook_account_search_query',
+                    ];
+                    for (let i = localStorage.length - 1; i >= 0; i -= 1) {
+                        const key = localStorage.key(i);
+                        if (key && (keysToRemove.includes(key) || key.startsWith('outlook_cloudflare_global_address_filter_'))) {
+                            localStorage.removeItem(key);
+                        }
+                    }
+                } catch (e) {
+                    // 忽略存储不可用错误
+                }
+                window.location.href = '/login';
             }
         }

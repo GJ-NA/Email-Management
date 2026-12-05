@@ -2068,11 +2068,94 @@ def stream_selected_refresh_events(account_ids: List[int]):
         release_token_refresh_run_lock(lock_acquired)
 
 
-@app.route('/api/accounts/refresh-all', methods=['GET'])
+refresh_stream_tickets: Dict[str, Dict[str, Any]] = {}
+refresh_stream_tickets_lock = threading.Lock()
+REFRESH_STREAM_TICKET_TTL_SECONDS = 120
+
+
+def prune_expired_refresh_stream_tickets(now: float) -> None:
+    expired_before = now - REFRESH_STREAM_TICKET_TTL_SECONDS
+    expired_ids = [
+        ticket_id
+        for ticket_id, item in list(refresh_stream_tickets.items())
+        if float(item.get('created_at') or 0) < expired_before
+    ]
+    for ticket_id in expired_ids:
+        refresh_stream_tickets.pop(ticket_id, None)
+
+
+def create_refresh_stream_ticket(kind: str, **params) -> str:
+    now = time.time()
+    session_version = str(session.get('login_session_version') or get_login_session_version())
+    with refresh_stream_tickets_lock:
+        prune_expired_refresh_stream_tickets(now)
+        while True:
+            ticket_id = secrets.token_urlsafe(24)
+            if ticket_id not in refresh_stream_tickets:
+                break
+        refresh_stream_tickets[ticket_id] = {
+            'kind': kind,
+            'params': dict(params),
+            'created_at': now,
+            'login_session_version': session_version,
+        }
+    return ticket_id
+
+
+def pop_refresh_stream_ticket(ticket_id: str) -> Optional[Dict[str, Any]]:
+    normalized = str(ticket_id or '').strip()
+    if not normalized:
+        return None
+    now = time.time()
+    with refresh_stream_tickets_lock:
+        prune_expired_refresh_stream_tickets(now)
+        ticket = refresh_stream_tickets.pop(normalized, None)
+    if not ticket:
+        return None
+    expected_version = str(ticket.get('login_session_version') or '')
+    actual_version = str(session.get('login_session_version') or get_login_session_version())
+    if expected_version and expected_version != actual_version:
+        return None
+    return ticket
+
+
+def stream_refresh_ticket_events(ticket: Optional[Dict[str, Any]]):
+    if not ticket:
+        yield f"data: {json.dumps({'type': 'error', 'message': '刷新任务票据无效或已过期'})}\n\n"
+        return
+    kind = ticket.get('kind')
+    params = ticket.get('params') or {}
+    if kind == 'manual_all':
+        yield from stream_full_refresh_events('manual_all', 'manual')
+    elif kind == 'failed':
+        yield from stream_failed_refresh_events()
+    elif kind == 'scheduled_trigger':
+        force = bool(params.get('force'))
+        snapshot_type = 'manual_all' if force else 'scheduled'
+        log_type = 'manual' if force else 'scheduled'
+        yield from stream_full_refresh_events(snapshot_type, log_type)
+    else:
+        yield f"data: {json.dumps({'type': 'error', 'message': '未知的刷新任务类型'})}\n\n"
+
+
+@app.route('/api/accounts/refresh-stream/<ticket_id>', methods=['GET'])
+@login_required
+def api_subscribe_refresh_stream(ticket_id):
+    """消费一次性 POST 初始化票据并订阅 SSE 刷新事件流。"""
+    ticket = pop_refresh_stream_ticket(ticket_id)
+    return Response(stream_refresh_ticket_events(ticket), mimetype='text/event-stream')
+
+
+@app.route('/api/accounts/refresh-all', methods=['POST'])
 @login_required
 def api_refresh_all_accounts():
-    """刷新所有账号的 token（流式响应，实时返回进度）"""
-    return Response(stream_full_refresh_events('manual_all', 'manual'), mimetype='text/event-stream')
+    """初始化全量刷新任务（POST + CSRF），返回一次性 SSE 订阅地址。"""
+    ticket_id = create_refresh_stream_ticket('manual_all')
+    return jsonify({
+        'success': True,
+        'ticket_id': ticket_id,
+        'stream_url': f'/api/accounts/refresh-stream/{ticket_id}',
+    })
 
 
 @app.route('/api/accounts/<int:account_id>/retry-refresh', methods=['POST'])
@@ -2082,11 +2165,16 @@ def api_retry_refresh_account(account_id):
     return api_refresh_account(account_id)
 
 
-@app.route('/api/accounts/refresh-failed-stream', methods=['GET'])
+@app.route('/api/accounts/refresh-failed-stream', methods=['POST'])
 @login_required
 def api_refresh_failed_accounts_stream():
-    """流式重试所有失败账号"""
-    return Response(stream_failed_refresh_events(), mimetype='text/event-stream')
+    """初始化失败账号流式重试任务（POST + CSRF），返回一次性 SSE 订阅地址。"""
+    ticket_id = create_refresh_stream_ticket('failed')
+    return jsonify({
+        'success': True,
+        'ticket_id': ticket_id,
+        'stream_url': f'/api/accounts/refresh-stream/{ticket_id}',
+    })
 
 
 @app.route('/api/accounts/refresh-selected-stream', methods=['POST'])
@@ -2153,13 +2241,15 @@ def api_refresh_failed_accounts():
     })
 
 
-@app.route('/api/accounts/trigger-scheduled-refresh', methods=['GET'])
+@app.route('/api/accounts/trigger-scheduled-refresh', methods=['POST'])
 @login_required
 def api_trigger_scheduled_refresh():
-    """手动触发定时刷新（支持强制刷新）"""
+    """手动触发定时刷新（POST + CSRF，支持强制刷新，返回一次性 SSE 订阅地址）"""
     from datetime import datetime, timedelta
 
-    force = request.args.get('force', 'false').lower() == 'true'
+    data = request.get_json(silent=True) or {}
+    raw_force = data.get('force', request.args.get('force', 'false'))
+    force = str(raw_force).strip().lower() in {'1', 'true', 'yes', 'on'} if not isinstance(raw_force, bool) else raw_force
 
     # 获取配置
     refresh_interval_days = int(get_setting('refresh_interval_days', '30'))
@@ -2181,10 +2271,12 @@ def api_trigger_scheduled_refresh():
                 'next_refresh': next_refresh_time.isoformat()
             })
 
-    # 执行刷新（使用流式响应）
-    snapshot_type = 'manual_all' if force else 'scheduled'
-    log_type = 'manual' if force else 'scheduled'
-    return Response(stream_full_refresh_events(snapshot_type, log_type), mimetype='text/event-stream')
+    ticket_id = create_refresh_stream_ticket('scheduled_trigger', force=force)
+    return jsonify({
+        'success': True,
+        'ticket_id': ticket_id,
+        'stream_url': f'/api/accounts/refresh-stream/{ticket_id}',
+    })
 
 
 @app.route('/api/accounts/stop-full-refresh', methods=['POST'])
@@ -2557,11 +2649,11 @@ def delete_emails_graph(client_id: str, refresh_token: str, message_ids: List[st
                         errors.append(f"Msg ID: {msg_id}, Status: {res.get('status')}")
             else:
                 failed_count += len(batch)
-                errors.append(f"Batch request failed: {response.text}")
+                errors.append(f"Batch request failed: HTTP {response.status_code}")
 
         except Exception as e:
             failed_count += len(batch)
-            errors.append(f"Network error: {str(e)}")
+            errors.append(f"Network error: {sanitize_error_details(str(e))}")
 
     return {
         "success": failed_count == 0,
@@ -3489,10 +3581,25 @@ def fetch_pop3_account_detail_response(account: Dict[str, Any], folder: str,
 
 def fetch_graph_detail_response(account: Dict[str, Any], folder: str,
                                 message_id: str, method: str, id_mode: str,
-                                proxy_url: str, fallback_proxy_urls: List[str]) -> Dict[str, Any]:
-    detail_result = get_email_detail_graph_result(
-        account['client_id'], account['refresh_token'], message_id, proxy_url, fallback_proxy_urls
-    )
+                                proxy_url: str, fallback_proxy_urls: List[str],
+                                restrict_folder: bool = False) -> Dict[str, Any]:
+    if restrict_folder:
+        detail_result = get_email_detail_graph_result(
+            account['client_id'],
+            account['refresh_token'],
+            message_id,
+            proxy_url,
+            fallback_proxy_urls,
+            folder=folder,
+        )
+    else:
+        detail_result = get_email_detail_graph_result(
+            account['client_id'],
+            account['refresh_token'],
+            message_id,
+            proxy_url,
+            fallback_proxy_urls,
+        )
     if not detail_result.get('success'):
         return {
             'success': False,
@@ -4537,7 +4644,7 @@ def api_get_emails(email_addr):
     local_retention_request = is_local_retention_request()
     if local_retention_request:
         skip = parse_non_negative_int(request.args.get('skip', 0), 0)
-        top = parse_non_negative_int(request.args.get('top', 30), 30)
+        top = parse_non_negative_int(request.args.get('top', 30), 30, 200)
         return jsonify(fetch_retained_normal_mail_list(account, folder, skip, top))
     skip = parse_non_negative_int(request.args.get('skip', 0), 0)
     top = parse_non_negative_int(request.args.get('top', 30), 30, 30)
@@ -4665,6 +4772,17 @@ def api_delete_emails():
 
 
 
+def validate_mail_message_id_param(message_id: Any, method: str = '', account_type: str = '') -> Optional[str]:
+    text = str(message_id or '').strip()
+    if not text or len(text) > 512:
+        return '无效的邮件 ID'
+    if any(ord(ch) <= 32 or ord(ch) == 127 for ch in text):
+        return '邮件 ID 包含非法字符'
+    if any(ch in '(){}"\\;' for ch in text):
+        return '邮件 ID 包含非法字符'
+    return None
+
+
 @app.route('/api/email/<email_addr>/<path:message_id>/raw')
 @login_required
 def api_get_raw_email(email_addr, message_id):
@@ -4676,13 +4794,17 @@ def api_get_raw_email(email_addr, message_id):
 
     method = request.args.get('method', 'graph')
     folder = normalize_folder_name(request.args.get('folder', 'inbox'))
+    account_type = normalize_mail_account_type(
+        account.get('account_type'), account.get('provider', ''), account.get('email', '')
+    )
+    id_error = validate_mail_message_id_param(message_id, method, account_type)
+    if id_error:
+        return jsonify({'success': False, 'error': id_error}), 400
+
     proxy_url = get_account_proxy_url(account)
     fallback_proxy_urls = get_account_proxy_failover_urls(account)
 
     raw_content = None
-    account_type = normalize_mail_account_type(
-        account.get('account_type'), account.get('provider', ''), account.get('email', '')
-    )
     if account_type == 'pop3':
         raw_content = get_raw_email_pop3(
             account['email'],
@@ -4767,7 +4889,7 @@ def normalize_email_detail_error(error: Any, fallback_message: str = '获取邮�
 
 
 def fetch_email_detail_for_account(account, message_id, method='', folder='inbox',
-                                   id_mode='', prefer_local=False):
+                                   id_mode='', prefer_local=False, restrict_folder=False):
     proxy_url = get_account_proxy_url(account)
     fallback_proxy_urls = get_account_proxy_failover_urls(account)
 
@@ -4810,7 +4932,8 @@ def fetch_email_detail_for_account(account, message_id, method='', folder='inbox
         for channel in get_account_authorization_channel_order(account):
             if channel == 'graph':
                 result = fetch_graph_detail_response(
-                    account, folder, message_id, channel, id_mode, proxy_url, fallback_proxy_urls
+                    account, folder, message_id, channel, id_mode, proxy_url, fallback_proxy_urls,
+                    restrict_folder=restrict_folder,
                 )
                 attempt_key = 'graph'
             else:
@@ -4839,7 +4962,8 @@ def fetch_email_detail_for_account(account, message_id, method='', folder='inbox
     attempts: Dict[str, Any] = {}
     if method == 'graph':
         graph_result = fetch_graph_detail_response(
-            account, folder, message_id, method, id_mode, proxy_url, fallback_proxy_urls
+            account, folder, message_id, method, id_mode, proxy_url, fallback_proxy_urls,
+            restrict_folder=restrict_folder,
         )
         if graph_result.get('success'):
             persist_account_authorization_type(account, 'graph')
@@ -4879,6 +5003,12 @@ def api_get_email_detail(email_addr, message_id):
     method = str(request.args.get('method') or '').strip().lower()
     folder = normalize_folder_name(request.args.get('folder', 'inbox'))
     id_mode = str(request.args.get('id_mode') or '').strip().lower()
+    account_type = normalize_mail_account_type(
+        account.get('account_type'), account.get('provider', ''), account.get('email', '')
+    )
+    id_error = validate_mail_message_id_param(message_id, method, account_type)
+    if id_error:
+        return jsonify({'success': False, 'error': id_error}), 400
     result = fetch_email_detail_for_account(
         account,
         message_id,
@@ -5133,6 +5263,12 @@ def api_download_all_email_attachments(email_addr, message_id):
     method = request.args.get('method', 'graph')
     folder = normalize_folder_name(request.args.get('folder', 'inbox'))
     id_mode = str(request.args.get('id_mode') or '').strip().lower()
+    account_type = normalize_mail_account_type(
+        account.get('account_type'), account.get('provider', ''), account.get('email', '')
+    )
+    id_error = validate_mail_message_id_param(message_id, method, account_type)
+    if id_error:
+        return jsonify({'success': False, 'error': id_error}), 400
     proxy_url = get_account_proxy_url(account)
     fallback_proxy_urls = get_account_proxy_failover_urls(account)
     metadata_result = get_email_attachment_metadata_for_download(
@@ -5180,6 +5316,12 @@ def api_download_email_attachment(email_addr, message_id, attachment_id):
     method = request.args.get('method', 'graph')
     folder = normalize_folder_name(request.args.get('folder', 'inbox'))
     id_mode = str(request.args.get('id_mode') or '').strip().lower()
+    account_type = normalize_mail_account_type(
+        account.get('account_type'), account.get('provider', ''), account.get('email', '')
+    )
+    id_error = validate_mail_message_id_param(message_id, method, account_type)
+    if id_error:
+        return jsonify({'success': False, 'error': id_error}), 400
     proxy_url = get_account_proxy_url(account)
     fallback_proxy_urls = get_account_proxy_failover_urls(account)
     result = download_email_attachment_for_account(

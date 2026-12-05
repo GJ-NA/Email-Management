@@ -1361,6 +1361,43 @@
             }
         }
 
+        async function initAndStartPostRefreshStream(initUrl, initBody, options = {}) {
+            if (refreshModalState.isRunning) {
+                return;
+            }
+            const taskLabel = options.taskLabel || '刷新';
+            let data = null;
+            try {
+                const fetchOptions = { method: 'POST' };
+                if (initBody !== undefined && initBody !== null) {
+                    fetchOptions.headers = { 'Content-Type': 'application/json' };
+                    fetchOptions.body = JSON.stringify(initBody);
+                }
+                const response = await fetch(initUrl, fetchOptions);
+                data = await response.json();
+                if (!response.ok || !data.success || !data.stream_url) {
+                    if (data && data.message) {
+                        showToast(data.message, 'warning');
+                    } else {
+                        handleApiError(data, `${taskLabel}任务初始化失败`);
+                    }
+                    return;
+                }
+            } catch (error) {
+                handleApiError({
+                    success: false,
+                    error: {
+                        message: `${taskLabel}任务初始化失败`,
+                        details: error.message,
+                        code: 'NETWORK_ERROR',
+                        type: 'Frontend'
+                    }
+                });
+                return;
+            }
+            await startRefreshEventStream(data.stream_url, options);
+        }
+
         // 全量刷新所有账号
         async function refreshAllAccounts() {
             const btn = document.getElementById('refreshAllBtn');
@@ -1372,7 +1409,7 @@
                 return;
             }
 
-            await startRefreshEventStream('/api/accounts/trigger-scheduled-refresh?force=true', {
+            await initAndStartPostRefreshStream('/api/accounts/trigger-scheduled-refresh', { force: true }, {
                 taskLabel: '全量刷新',
                 startSummary: '正在准备全量刷新任务',
                 startLogTitle: '已提交全量刷新任务',
@@ -1425,7 +1462,7 @@
                 return;
             }
 
-            await startRefreshEventStream('/api/accounts/refresh-failed-stream', {
+            await initAndStartPostRefreshStream('/api/accounts/refresh-failed-stream', null, {
                 taskLabel: '失败重试',
                 startSummary: '正在准备失败重试任务',
                 startLogTitle: '已提交失败重试任务',

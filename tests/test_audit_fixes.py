@@ -358,7 +358,9 @@ class AuditFixesBackendTests(unittest.TestCase):
 class AuditFixesFrontendContractsTests(unittest.TestCase):
     def test_fullscreen_iframe_is_sandboxed_and_dompurify_is_guarded(self):
         emails_js = (ROOT_DIR / 'static' / 'js' / 'index' / '05-emails.js').read_text(encoding='utf-8')
-        self.assertIn("newIframe.setAttribute('sandbox', 'allow-same-origin')", emails_js)
+        self.assertIn("newIframe.setAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox')", emails_js)
+        self.assertNotIn('allow-same-origin', emails_js)
+        self.assertNotIn('allow-scripts', emails_js)
         self.assertIn("window.DOMPurify && typeof window.DOMPurify.sanitize === 'function'", emails_js)
 
     def test_escape_js_blocks_html_attribute_breakout(self):

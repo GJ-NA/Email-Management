@@ -64,6 +64,11 @@
       .replaceAll("'", '&#39;');
   }
 
+  function sanitizeHexColor(value, fallback = '#64748b') {
+    const raw = String(value || '').trim();
+    return /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(raw) ? raw : fallback;
+  }
+
   function normalizeGroupLevel(group) {
     const level = Number(group?.level || 1);
     return Math.max(1, Math.min(3, Number.isFinite(level) ? level : 1));
@@ -202,7 +207,7 @@
   function renderTagPills(tags) {
     if (!Array.isArray(tags) || !tags.length) return '';
     return `<div class="tag-line">${tags.map((tag) => `
-      <span class="tag-pill" style="--tag-color:${escapeHtml(tag.color || '#64748b')}">${escapeHtml(tag.name || '')}</span>
+      <span class="tag-pill" style="--tag-color:${sanitizeHexColor(tag.color, '#64748b')}">${escapeHtml(tag.name || '')}</span>
     `).join('')}</div>`;
   }
 
@@ -375,7 +380,7 @@
     return tags.map((tag) => `
       <label class="check-row inline-check">
         <input type="checkbox" name="${escapeHtml(name)}" value="${escapeHtml(tag.id)}" ${selected.has(String(tag.id)) ? 'checked' : ''}>
-        <span><span class="tag-dot" style="--tag-color:${escapeHtml(tag.color || '#64748b')}"></span>${escapeHtml(tag.name)}</span>
+        <span><span class="tag-dot" style="--tag-color:${sanitizeHexColor(tag.color, '#64748b')}"></span>${escapeHtml(tag.name)}</span>
       </label>
     `).join('');
   }
@@ -1249,6 +1254,26 @@
     }
   }
 
+  function sanitizeExtensionInlineCss(rawStyle) {
+    const cleaned = String(rawStyle || '').replace(/\/\*[\s\S]*?\*\//g, '');
+    if (!cleaned.trim()) return '';
+    const safeDecls = [];
+    cleaned.split(';').forEach((decl) => {
+      const trimmed = decl.trim();
+      if (!trimmed) return;
+      const colonIdx = trimmed.indexOf(':');
+      if (colonIdx <= 0) return;
+      const prop = trimmed.slice(0, colonIdx).trim().toLowerCase();
+      const val = trimmed.slice(colonIdx + 1).trim();
+      if (!prop || !val || !/^[a-z-]+$/.test(prop)) return;
+      if (/(?:url|expression|image-set)\s*\(|@import|-moz-binding|behavior\s*:|javascript\s*:|vbscript\s*:|data\s*:/i.test(val)) return;
+      if (prop === 'position' && /^(?:fixed|sticky)\b/i.test(val)) return;
+      if (prop === 'behavior' || prop === '-moz-binding') return;
+      safeDecls.push(`${prop}: ${val}`);
+    });
+    return safeDecls.join('; ');
+  }
+
   function renderBodyContent(targetId, body, bodyType) {
     const target = getEl(targetId);
     if (!target) return;
@@ -1258,13 +1283,65 @@
       iframe.className = 'mail-frame';
       iframe.setAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox');
       const rawHtml = String(body || '');
-      const safeHtml = (window.DOMPurify && typeof window.DOMPurify.sanitize === 'function')
-        ? window.DOMPurify.sanitize(rawHtml, {
-          FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'form', 'input', 'button', 'meta'],
-          FORBID_ATTR: ['onerror', 'onload', 'onclick', 'onmouseover', 'onfocus', 'onblur'],
-        })
-        : `<pre>${escapeHtml(rawHtml)}</pre>`;
-      iframe.srcdoc = `<!doctype html><meta charset="utf-8"><base target="_blank"><style>body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:14px;line-height:1.5;color:#172033;margin:12px;overflow-wrap:anywhere}img{max-width:100%;height:auto}</style>${safeHtml}`;
+      let safeHtml = `<pre>${escapeHtml(rawHtml)}</pre>`;
+      if (window.DOMPurify && typeof window.DOMPurify.sanitize === 'function') {
+        const safeDataImgRe = /^data:image\/(?:png|jpe?g|gif|webp);base64,[a-z0-9+/=\s]+$/i;
+        const safeHttpRe = /^https?:\/\//i;
+        const safeLinkRe = /^(?:https?:\/\/|mailto:)/i;
+        const hook = (node) => {
+          if (!node || typeof node.hasAttribute !== 'function') return;
+          if (node.hasAttribute('style')) {
+            const safeCss = sanitizeExtensionInlineCss(node.getAttribute('style'));
+            if (safeCss) node.setAttribute('style', safeCss);
+            else node.removeAttribute('style');
+          }
+          const tag = String(node.tagName || '').toUpperCase();
+          if (tag === 'A') {
+            const href = String(node.getAttribute('href') || '').trim();
+            if (href && safeLinkRe.test(href)) {
+              node.setAttribute('target', '_blank');
+              node.setAttribute('rel', 'noopener noreferrer');
+            } else {
+              node.removeAttribute('href');
+              node.removeAttribute('target');
+              node.removeAttribute('rel');
+            }
+          } else if (tag === 'IMG') {
+            const src = String(node.getAttribute('src') || '').trim();
+            if (src && (safeHttpRe.test(src) || safeDataImgRe.test(src))) {
+              node.setAttribute('referrerpolicy', 'no-referrer');
+              node.setAttribute('loading', 'lazy');
+            } else {
+              node.removeAttribute('src');
+            }
+          }
+        };
+        try {
+          window.DOMPurify.addHook('afterSanitizeAttributes', hook);
+          safeHtml = window.DOMPurify.sanitize(rawHtml, {
+            USE_PROFILES: { html: true },
+            ALLOWED_TAGS: [
+              'a', 'b', 'i', 'u', 'strong', 'em', 'p', 'br', 'div', 'span', 'img',
+              'table', 'tr', 'td', 'th', 'thead', 'tbody', 'tfoot', 'ul', 'ol', 'li',
+              'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'pre', 'code', 'hr', 'center'
+            ],
+            ALLOWED_ATTR: [
+              'href', 'src', 'alt', 'title', 'style', 'class', 'width', 'height',
+              'align', 'valign', 'bgcolor', 'color', 'border', 'cellpadding', 'cellspacing',
+              'colspan', 'rowspan', 'target', 'rel', 'referrerpolicy', 'loading'
+            ],
+            ALLOW_DATA_ATTR: false,
+            FORBID_TAGS: [
+              'script', 'style', 'iframe', 'object', 'embed', 'form', 'input', 'button',
+              'textarea', 'select', 'meta', 'base', 'link', 'svg', 'math', 'audio', 'video', 'source'
+            ],
+            FORBID_ATTR: ['onerror', 'onload', 'onclick', 'onmouseover', 'onfocus', 'onblur', 'srcset', 'formaction'],
+          });
+        } finally {
+          window.DOMPurify.removeHook('afterSanitizeAttributes');
+        }
+      }
+      iframe.srcdoc = `<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><style>body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:14px;line-height:1.5;color:#172033;margin:12px;overflow-wrap:anywhere}img{max-width:100%;height:auto}</style>${safeHtml}`;
       target.appendChild(iframe);
       return;
     }
@@ -1516,7 +1593,11 @@
     await runAction(config, async () => {
       const log = getEl('refreshStreamLog');
       log.textContent = '';
-      await Api.apiStreamRequest(config, path, (event) => {
+      const initPayload = await Api.apiRequest(config, path, { method: 'POST' });
+      if (!initPayload || !initPayload.success || !initPayload.stream_url) {
+        throw new Error((initPayload && (initPayload.error || initPayload.message)) || '初始化刷新任务失败');
+      }
+      await Api.apiStreamRequest(config, initPayload.stream_url, (event) => {
         const type = event.type || 'message';
         const line = `[${type}] ${event.email || event.message || ''} ${event.current ? `${event.current}/${event.total}` : ''} 成功:${event.success_count ?? ''} 失败:${event.failed_count ?? ''}`;
         log.textContent += `${line}\n`;
@@ -1768,7 +1849,9 @@
 
       getEl('btnExportAll').addEventListener('click', () => runAction(config, async () => {
         const token = await getVerifyToken();
-        getEl('exportResult').value = await Api.apiTextRequest(config, `/api/accounts/export?verify_token=${encodeURIComponent(token)}`, {
+        getEl('exportResult').value = await Api.apiTextRequest(config, '/api/accounts/export', {
+          method: 'POST',
+          body: { verify_token: token },
           timeoutMs: 70000,
         });
       }, '正在导出全部...'));
@@ -1825,7 +1908,7 @@
         <div id="tagList" class="list">
           ${tags.map((tag) => `
             <div class="item">
-              <div class="item-title"><span class="tag-dot" style="--tag-color:${escapeHtml(tag.color || '#1a1a1a')}"></span> ${escapeHtml(tag.name)}</div>
+              <div class="item-title"><span class="tag-dot" style="--tag-color:${sanitizeHexColor(tag.color, '#1a1a1a')}"></span> ${escapeHtml(tag.name)}</div>
               <div class="item-meta">ID ${escapeHtml(tag.id)}</div>
               <div class="item-actions">
                 <button class="danger-btn" type="button" data-tag-id="${escapeHtml(tag.id)}">删除</button>
@@ -1896,9 +1979,9 @@
         </div>
         <div class="card">
           <div class="item-title">临时邮箱服务</div>
-          <label><span>GPTMail API Key</span><input id="settingGptmailKey" value="${escapeHtml(settings.gptmail_api_key || '')}"></label>
+          <label><span>GPTMail API Key</span><input id="settingGptmailKey" type="password" value="${escapeHtml(settings.gptmail_api_key || '')}"></label>
           <label><span>DuckMail API 地址</span><input id="settingDuckmailBaseUrl" value="${escapeHtml(settings.duckmail_base_url || '')}"></label>
-          <label><span>DuckMail API Key</span><input id="settingDuckmailApiKey" value="${escapeHtml(settings.duckmail_api_key || '')}"></label>
+          <label><span>DuckMail API Key</span><input id="settingDuckmailApiKey" type="password" value="${escapeHtml(settings.duckmail_api_key || '')}"></label>
           <label><span>Cloudflare Worker 域名</span><input id="settingCloudflareWorkerDomain" value="${escapeHtml(settings.cloudflare_worker_domain || '')}"></label>
           <label><span>Cloudflare 邮箱域名</span><input id="settingCloudflareEmailDomains" value="${escapeHtml(settings.cloudflare_email_domains || '')}"></label>
           <label><span>Cloudflare 管理密码</span><input id="settingCloudflareAdminPassword" type="password" value="${escapeHtml(settings.cloudflare_admin_password || '')}"></label>
@@ -1950,7 +2033,7 @@
           <div class="item-meta">上次：${escapeHtml(settings.webdav_backup_last_status || '')} ${escapeHtml(settings.webdav_backup_last_message || '')}</div>
         </div>
         <div class="card">
-          <label><span>对外 API Key</span><input id="settingExternalKey" value="${escapeHtml(settings.external_api_key || '')}"></label>
+          <label><span>对外 API Key</span><input id="settingExternalKey" type="password" value="${escapeHtml(settings.external_api_key || '')}"></label>
           <div class="toolbar wrap">
             <button id="btnSaveSettings" class="primary-btn" type="button">保存设置</button>
             <button id="btnValidateRefreshCron" class="secondary-btn" type="button">校验刷新 Cron</button>

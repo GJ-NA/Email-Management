@@ -18,6 +18,73 @@ EMAIL_SHARE_STATUS_REVOKED = 'revoked'
 EMAIL_SHARE_STATUS_INVALID = 'invalid'
 EMAIL_SHARE_ALLOWED_FOLDERS = {'inbox', 'junkemail'}
 EMAIL_SHARE_ACCESS_TOUCH_MIN_SECONDS = 300
+EMAIL_SHARE_PAGE_RATE_LIMIT = 60
+EMAIL_SHARE_API_IP_RATE_LIMIT = 45
+EMAIL_SHARE_API_TOKEN_RATE_LIMIT = 60
+EMAIL_SHARE_RATE_WINDOW_SECONDS = 60
+
+
+def _check_email_share_rate_limit(scope: str, token: str = '') -> Optional[Any]:
+    client_ip = str(request.remote_addr or 'unknown').strip()
+    if scope == 'page':
+        allowed, retry_after = check_sliding_window_rate_limit(
+            'share_page_ip',
+            client_ip,
+            EMAIL_SHARE_PAGE_RATE_LIMIT,
+            EMAIL_SHARE_RATE_WINDOW_SECONDS,
+        )
+        if not allowed:
+            return Response(
+                f'请求过于频繁，请在 {retry_after} 秒后重试',
+                status=429,
+                mimetype='text/plain; charset=utf-8',
+                headers={'Retry-After': str(retry_after)},
+            )
+        return None
+
+    ip_limit = EMAIL_SHARE_PAGE_RATE_LIMIT if scope == 'status' else EMAIL_SHARE_API_IP_RATE_LIMIT
+    allowed, retry_after = check_sliding_window_rate_limit(
+        f'share_{scope}_ip',
+        client_ip,
+        ip_limit,
+        EMAIL_SHARE_RATE_WINDOW_SECONDS,
+    )
+    if not allowed:
+        resp = jsonify({'success': False, 'error': f'请求过于频繁，请在 {retry_after} 秒后重试'})
+        resp.headers['Retry-After'] = str(retry_after)
+        return resp, 429
+
+    if token:
+        token_key = hash_email_share_token(token)[:16]
+        allowed, retry_after = check_sliding_window_rate_limit(
+            f'share_{scope}_tok',
+            token_key,
+            EMAIL_SHARE_API_TOKEN_RATE_LIMIT,
+            EMAIL_SHARE_RATE_WINDOW_SECONDS,
+        )
+        if not allowed:
+            resp = jsonify({'success': False, 'error': f'该分享链接访问过于频繁，请在 {retry_after} 秒后重试'})
+            resp.headers['Retry-After'] = str(retry_after)
+            return resp, 429
+    return None
+
+
+def sanitize_share_mail_result(result: Any) -> Dict[str, Any]:
+    """清理匿名分享接口响应，避免泄露代理地址、IMAP 主机、内部诊断栈。"""
+    if not isinstance(result, dict):
+        return {'success': False, 'error': '获取邮件失败'}
+    if result.get('success'):
+        return result
+    raw_error = result.get('error')
+    if isinstance(raw_error, dict):
+        safe_message = str(raw_error.get('message') or '获取邮件失败').strip() or '获取邮件失败'
+        safe_code = str(raw_error.get('code') or 'EMAIL_FETCH_FAILED').strip()
+        return {
+            'success': False,
+            'error': {'code': safe_code, 'message': safe_message},
+        }
+    safe_message = sanitize_error_details(str(raw_error or '获取邮件失败'))[:200]
+    return {'success': False, 'error': safe_message or '获取邮件失败'}
 
 
 def generate_email_share_token() -> str:
@@ -366,7 +433,8 @@ def api_delete_email_share(share_id):
         db.commit()
         return jsonify({'success': True})
     except Exception as e:
-        return jsonify({'success': False, 'error': f'删除失败: {str(e)}'})
+        app.logger.exception('api_delete_email_share failed: %s', sanitize_error_details(str(e)))
+        return jsonify({'success': False, 'error': '删除失败，请稍后重试'})
 
 
 @app.route('/api/email-shares/batch-cancel', methods=['POST'])
@@ -399,7 +467,8 @@ def api_batch_cancel_email_shares():
         db.commit()
         return jsonify({'success': True})
     except Exception as e:
-        return jsonify({'success': False, 'error': f'批量取消失败: {str(e)}'})
+        app.logger.exception('api_batch_cancel_email_shares failed: %s', sanitize_error_details(str(e)))
+        return jsonify({'success': False, 'error': '批量取消失败，请稍后重试'})
 
 
 @app.route('/api/email-shares/batch-delete', methods=['POST'])
@@ -427,12 +496,16 @@ def api_batch_delete_email_shares():
         db.commit()
         return jsonify({'success': True})
     except Exception as e:
-        return jsonify({'success': False, 'error': f'批量删除失败: {str(e)}'})
+        app.logger.exception('api_batch_delete_email_shares failed: %s', sanitize_error_details(str(e)))
+        return jsonify({'success': False, 'error': '批量删除失败，请稍后重试'})
 
 
 
 @app.route('/share/email/<token>')
 def view_email_share(token):
+    rate_limited = _check_email_share_rate_limit('page')
+    if rate_limited:
+        return rate_limited
     share = get_email_share_row_by_token(token)
     status = get_email_share_status(share or {})
     account_email = share.get('email') if (share and status == EMAIL_SHARE_STATUS_ACTIVE) else ''
@@ -448,6 +521,9 @@ def view_email_share(token):
 
 @app.route('/api/share/email/<token>/status', methods=['GET'])
 def api_email_share_status(token):
+    rate_limited = _check_email_share_rate_limit('status', token)
+    if rate_limited:
+        return rate_limited
     share, account, status = resolve_active_email_share(token)
     if status != EMAIL_SHARE_STATUS_ACTIVE:
         return jsonify(email_share_error_payload(status)), 404
@@ -462,6 +538,9 @@ def api_email_share_status(token):
 
 @app.route('/api/share/email/<token>/emails', methods=['GET'])
 def api_email_share_get_emails(token):
+    rate_limited = _check_email_share_rate_limit('emails', token)
+    if rate_limited:
+        return rate_limited
     folder, folder_error = normalize_email_share_folder_response(request.args.get('folder', 'inbox'))
     if folder_error:
         return folder_error
@@ -476,11 +555,14 @@ def api_email_share_get_emails(token):
 
     skip = parse_non_negative_int(request.args.get('skip', 0), 0)
     top = parse_non_negative_int(request.args.get('top', 30), 30, 30)
-    return jsonify(fetch_account_emails(account, folder, skip, top))
+    return jsonify(sanitize_share_mail_result(fetch_account_emails(account, folder, skip, top)))
 
 
 @app.route('/api/share/email/<token>/email/<path:message_id>', methods=['GET'])
 def api_email_share_get_email_detail(token, message_id):
+    rate_limited = _check_email_share_rate_limit('detail', token)
+    if rate_limited:
+        return rate_limited
     folder, folder_error = normalize_email_share_folder_response(request.args.get('folder', 'inbox'))
     if folder_error:
         return folder_error
@@ -493,6 +575,16 @@ def api_email_share_get_email_detail(token, message_id):
     if mismatch_response:
         return mismatch_response
 
-    method = request.args.get('method', 'graph')
+    method = str(request.args.get('method', 'graph') or 'graph').strip().lower()
     id_mode = str(request.args.get('id_mode') or '').strip().lower()
-    return jsonify(fetch_email_detail_for_account(account, message_id, method, folder, id_mode))
+    account_type = normalize_mail_account_type(
+        account.get('account_type'), account.get('provider', ''), account.get('email', '')
+    )
+    id_error = validate_mail_message_id_param(message_id, method, account_type)
+    if id_error:
+        return jsonify({'success': False, 'error': id_error}), 400
+
+    result = fetch_email_detail_for_account(
+        account, message_id, method, folder, id_mode, restrict_folder=True
+    )
+    return jsonify(sanitize_share_mail_result(result))

@@ -344,17 +344,29 @@ def api_update_settings():
     updated = []
     errors = []
 
-    # 更新登录密码：必须验证当前密码；成功后轮换会话版本，使其他已登录会话失效
+    # 更新登录密码：必须验证当前密码；含速率限制与 bcrypt 字节上限校验；成功后轮换会话版本
     if 'login_password' in data:
         new_password = str(data.get('login_password') or '').strip()
         if new_password:
+            client_ip = request.remote_addr
+            allowed, remaining_time = check_rate_limit(client_ip)
+            if not allowed:
+                return jsonify({
+                    'success': False,
+                    'error': f'密码验证失败次数过多，请在 {remaining_time} 秒后重试'
+                }), 429
             if len(new_password) < 8:
                 return jsonify({'success': False, 'error': '密码长度至少为 8 位'})
+            byte_length_error = validate_password_byte_length(new_password)
+            if byte_length_error:
+                return jsonify({'success': False, 'error': byte_length_error})
             current_password = str(data.get('current_login_password') or '')
             if not current_password:
                 return jsonify({'success': False, 'error': '修改登录密码需要验证当前密码'})
             if not verify_login_password(current_password):
+                record_login_failure(client_ip)
                 return jsonify({'success': False, 'error': '当前登录密码错误'})
+            reset_login_attempts(client_ip)
             hashed_password = hash_password(new_password)
             if not set_setting('login_password', hashed_password):
                 return jsonify({'success': False, 'error': '更新登录密码失败'})
@@ -525,9 +537,11 @@ def api_update_settings():
 
     # 更新对外 API Key
     if 'external_api_key' in data:
-        new_ext_key = data['external_api_key'].strip()
+        new_ext_key = str(data['external_api_key'] or '').strip()
         if new_ext_key:
-            if set_setting_encrypted('external_api_key', new_ext_key):
+            if len(new_ext_key) < 12:
+                errors.append('对外 API Key 长度至少为 12 位')
+            elif set_setting_encrypted('external_api_key', new_ext_key):
                 updated.append('对外 API Key')
             else:
                 errors.append('更新对外 API Key 失败')
@@ -550,8 +564,8 @@ def api_update_settings():
             errors.append('更新 Cloudflare 邮箱域名失败')
 
     if 'cloudflare_admin_password' in data:
-        new_password = data['cloudflare_admin_password'].strip()
-        if set_setting('cloudflare_admin_password', new_password):
+        new_password = str(data['cloudflare_admin_password'] or '').strip()
+        if set_setting_encrypted('cloudflare_admin_password', new_password):
             updated.append('Cloudflare 管理密码')
         else:
             errors.append('更新 Cloudflare 管理密码失败')

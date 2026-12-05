@@ -316,6 +316,19 @@ def api_update_account_v2(account_id):
         if alias_errors:
             return jsonify({'success': False, 'error': '；'.join(alias_errors), 'errors': alias_errors})
 
+    try:
+        for label, p_url in (
+            ('主代理地址', proxy_url),
+            ('备用代理 1', fallback_proxy_url_1),
+            ('备用代理 2', fallback_proxy_url_2),
+        ):
+            if p_url:
+                validate_proxy_url_outbound(p_url, label)
+        if not is_outlook and provider == 'custom' and imap_host:
+            validate_outbound_host(imap_host, '自定义邮件服务器地址')
+    except ValueError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 400
+
     if update_account(
         account_id,
         email_addr,
@@ -403,7 +416,7 @@ def handle_local_retention_list_request(account: Dict[str, Any], requested_email
                                         folder: str, subject_contains: str,
                                         from_contains: str, keyword: str):
     skip = parse_non_negative_int(request.args.get('skip', 0), 0)
-    top = parse_non_negative_int(request.args.get('top', 30), 30)
+    top = parse_non_negative_int(request.args.get('top', 30), 30, 200)
     if not is_normal_mail_local_retention_enabled():
         result = {
             'success': True,
@@ -481,6 +494,9 @@ def api_get_emails_v2(email_addr):
     )
 
 
+EXTERNAL_KEYWORD_DETAIL_FETCH_CAP = 10
+
+
 def api_external_get_emails_v2():
     email_addr = get_query_arg_preserve_plus('email', '').strip()
     folder = normalize_folder_name(request.args.get('folder', 'inbox'))
@@ -503,9 +519,13 @@ def api_external_get_emails_v2():
     result = fetch_account_emails(account, folder, skip, top)
     if result.get('success'):
         if subject_contains or from_contains or keyword:
+            detail_budget = [EXTERNAL_KEYWORD_DETAIL_FETCH_CAP]
             result['emails'] = [
                 item for item in result.get('emails', [])
-                if email_matches_filters(account, item, subject_contains, from_contains, keyword)
+                if email_matches_filters(
+                    account, item, subject_contains, from_contains, keyword,
+                    detail_fetch_budget=detail_budget,
+                )
             ]
         result['requested_email'] = email_addr
         result['resolved_email'] = account.get('email', '')
@@ -520,7 +540,8 @@ def api_external_get_emails_v2():
 
 def email_matches_filters(account: Dict[str, Any], item: Dict[str, Any],
                           subject_contains: str = '', from_contains: str = '',
-                          keyword: str = '') -> bool:
+                          keyword: str = '',
+                          detail_fetch_budget: Optional[List[int]] = None) -> bool:
     subject = str(item.get('subject', '') or '')
     sender = str(item.get('from', '') or '')
     preview = str(item.get('body_preview', '') or '')
@@ -539,6 +560,11 @@ def email_matches_filters(account: Dict[str, Any], item: Dict[str, Any],
     cached_body = str(item.get('body') or '')
     if cached_body and keyword in strip_html_content(cached_body).lower():
         return True
+
+    if detail_fetch_budget is not None:
+        if detail_fetch_budget[0] <= 0:
+            return False
+        detail_fetch_budget[0] -= 1
 
     proxy_url = get_account_proxy_url(account)
     fallback_proxy_urls = get_account_proxy_failover_urls(account)
@@ -646,11 +672,15 @@ def bad_request(error):
 
 @app.errorhandler(Exception)
 def handle_exception(error):
-    """处理未捕获的异常"""
+    """处理未捕获的异常（不向客户端暴露内部异常细节）"""
     if isinstance(error, HTTPException):
         return jsonify({'success': False, 'error': error.description}), error.code
 
-    safe_console_print(f"Unhandled exception: {sanitize_error_details(str(error))}")
-    import traceback
-    traceback.print_exc()
-    return jsonify({'success': False, 'error': sanitize_error_details(str(error))}), 500
+    trace_id = generate_trace_id()
+    safe_console_print(f"Unhandled exception [{trace_id}]: {sanitize_error_details(str(error))}")
+    app.logger.exception('Unhandled exception [%s]: %s', trace_id, sanitize_error_details(str(error)))
+    return jsonify({
+        'success': False,
+        'error': '服务器内部错误，请稍后重试',
+        'trace_id': trace_id,
+    }), 500

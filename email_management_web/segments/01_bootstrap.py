@@ -67,13 +67,47 @@ app = Flask(
     static_folder=str(resource_path("static")),
 )
 # 优先使用环境变量；打包后的桌面版会在首次启动时生成并持久化 secret_key
+def _is_test_runtime() -> bool:
+    import sys as _sys
+    return bool(
+        os.getenv('PYTEST_CURRENT_TEST')
+        or 'pytest' in _sys.modules
+        or 'unittest' in _sys.modules
+    )
+
+
+def _is_placeholder_secret(value: str) -> bool:
+    normalized = str(value or '').strip().lower()
+    if not normalized:
+        return True
+    if normalized in {'admin123', 'changeme', 'change-me', 'secret', 'password', 'your-secret-key-here'}:
+        return True
+    return normalized.startswith('replace-with-')
+
+
+def _enforce_server_secret_policy() -> bool:
+    return (
+        not getattr(__import__('sys'), 'frozen', False)
+        and not _is_test_runtime()
+        and (os.getenv('FLASK_ENV', 'production') or 'production').strip().lower() == 'production'
+        and (os.getenv('ALLOW_INSECURE_DEFAULTS') or '').strip().lower() not in {'1', 'true', 'yes'}
+    )
+
+
 secret_key = resolve_secret_key()
 if not secret_key:
     raise RuntimeError(
         "SECRET_KEY environment variable is required for server deployments. "
         "Generate one with: python -c 'import secrets; print(secrets.token_hex(32))'"
     )
+if _enforce_server_secret_policy() and (_is_placeholder_secret(secret_key) or len(secret_key) < 16):
+    raise RuntimeError(
+        "Refusing to start in production with a placeholder or weak SECRET_KEY. "
+        "Generate a strong key with: python -c 'import secrets; print(secrets.token_hex(32))'"
+    )
 app.secret_key = secret_key
+# 限制单次 HTTP 请求体最大体积（默认 16MB），防止未认证超大报文内存耗尽 DoS
+app.config['MAX_CONTENT_LENGTH'] = max(1, int(os.getenv('MAX_CONTENT_LENGTH_MB', '16') or '16')) * 1024 * 1024
 # 设置有限期限 Session Cookie 的传输层上限；实际登录有效期由每个 Session 控制，永久会话使用独立的最长 Cookie 期限。
 app.config['PERMANENT_SESSION_LIFETIME'] = 60 * 60 * 24 * 180  # 180 天
 
@@ -89,15 +123,29 @@ def is_private_outbound_hosts_blocked() -> bool:
     return (os.getenv('BLOCK_PRIVATE_OUTBOUND_HOSTS') or '').strip().lower() in {'1', 'true', 'yes', 'on'}
 
 
+_DISALLOWED_EXTRA_NETWORKS = (
+    ipaddress.ip_network('100.64.0.0/10'),   # RFC 6598 CGNAT / 阿里云 ECS 元数据 100.100.100.200
+    ipaddress.ip_network('64:ff9b::/96'),    # NAT64 well-known prefix
+    ipaddress.ip_network('64:ff9b:1::/48'),  # NAT64 local-use prefix
+)
+
+
 def _is_disallowed_outbound_ip(ip_obj) -> bool:
-    return bool(
+    mapped = getattr(ip_obj, 'ipv4_mapped', None)
+    if mapped is not None:
+        ip_obj = mapped
+    if not ip_obj.is_global:
+        return True
+    if (
         ip_obj.is_private
         or ip_obj.is_loopback
         or ip_obj.is_link_local
         or ip_obj.is_multicast
         or ip_obj.is_reserved
         or ip_obj.is_unspecified
-    )
+    ):
+        return True
+    return any(ip_obj.version == net.version and ip_obj in net for net in _DISALLOWED_EXTRA_NETWORKS)
 
 
 def validate_outbound_host(host: str, field_name: str = '主机地址') -> str:
@@ -120,7 +168,7 @@ def validate_outbound_host(host: str, field_name: str = '主机地址') -> str:
 
     if is_private_outbound_hosts_blocked():
         lowered = hostname.lower().rstrip('.')
-        if lowered == 'localhost' or lowered.endswith('.localhost'):
+        if lowered == 'localhost' or lowered.endswith('.localhost') or lowered.endswith('.internal'):
             raise ValueError(f'{field_name}不允许访问本机或内网地址')
         try:
             ip_obj = ipaddress.ip_address(lowered)
@@ -132,7 +180,9 @@ def validate_outbound_host(host: str, field_name: str = '主机地址') -> str:
             try:
                 addr_infos = socket.getaddrinfo(hostname, None)
             except OSError:
-                addr_infos = []
+                raise ValueError(f'{field_name}域名无法解析或不允许访问')
+            if not addr_infos:
+                raise ValueError(f'{field_name}域名无法解析或不允许访问')
             for info in addr_infos:
                 raw_ip = info[4][0]
                 try:
@@ -151,13 +201,25 @@ def validate_outbound_url(
     allowed_schemes: tuple[str, ...] = ('http', 'https'),
 ) -> str:
     candidate = str(url or '').strip()
-    if not candidate or any(ord(ch) < 32 for ch in candidate):
+    if not candidate or any(ord(ch) < 32 or ord(ch) == 127 for ch in candidate):
         raise ValueError(f'{field_name}格式无效')
     parsed = urlparse(candidate)
     if (parsed.scheme or '').lower() not in allowed_schemes or not parsed.netloc or not parsed.hostname:
-        raise ValueError(f'{field_name}必须是有效的 http(s) 地址')
+        scheme_desc = '/'.join(allowed_schemes)
+        raise ValueError(f'{field_name}必须是有效的 {scheme_desc} 地址')
     validate_outbound_host(parsed.hostname, field_name)
     return candidate
+
+
+def validate_proxy_url_outbound(proxy_url: str, field_name: str = '代理地址') -> str:
+    candidate = str(proxy_url or '').strip()
+    if not candidate or candidate.lower() in {'direct', '直连'}:
+        return candidate
+    return validate_outbound_url(
+        candidate,
+        field_name=field_name,
+        allowed_schemes=('http', 'https', 'socks4', 'socks5', 'socks5h'),
+    )
 
 
 def resolve_log_level(raw: Optional[str] = None) -> int:
@@ -222,14 +284,55 @@ class TrustedProxyFix:
 
 app.wsgi_app = TrustedProxyFix(app.wsgi_app, os.getenv('TRUSTED_PROXY_IPS', ''))
 
-# CORS 支持：仅对外部 API (/api/external/*) 启用跨域访问
+# 全局安全响应头 + 受控外部 API CORS
+def _resolve_allowed_external_cors_origin(request_origin: str) -> str:
+    raw = (os.getenv('EXTERNAL_API_CORS_ORIGINS') or '').strip()
+    if not raw:
+        return ''
+    allowed = [item.strip() for item in raw.split(',') if item.strip()]
+    if '*' in allowed:
+        return '*'
+    if request_origin and request_origin in allowed:
+        return request_origin
+    return ''
+
+
 @app.after_request
-def add_cors_headers_for_external_api(response):
+def add_security_and_cors_headers(response):
+    response.headers.setdefault('X-Content-Type-Options', 'nosniff')
+    response.headers.setdefault('X-Frame-Options', 'DENY')
+    response.headers.setdefault('Referrer-Policy', 'no-referrer')
+    response.headers.setdefault('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+    response.headers.setdefault(
+        'Content-Security-Policy',
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data: blob: https:; "
+        "font-src 'self' data:; "
+        "connect-src 'self'; "
+        "frame-src 'self'; "
+        "frame-ancestors 'none'; "
+        "base-uri 'self'; "
+        "form-action 'self'; "
+        "object-src 'none'",
+    )
+    if app.config.get('SESSION_COOKIE_SECURE') or request.is_secure:
+        response.headers.setdefault('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
+
+    if request.path.startswith(('/api/', '/share/', '/extension-login/', '/login')):
+        response.headers.setdefault('Cache-Control', 'no-store')
+        response.headers.setdefault('Pragma', 'no-cache')
+
     if request.path.startswith('/api/external/'):
-        response.headers['Access-Control-Allow-Origin'] = '*'
-        response.headers['Access-Control-Allow-Methods'] = 'GET, POST, PUT, DELETE, OPTIONS'
-        response.headers['Access-Control-Allow-Headers'] = 'Content-Type, X-API-Key, Authorization'
-        response.headers['Access-Control-Max-Age'] = '86400'
+        allowed_origin = _resolve_allowed_external_cors_origin(request.headers.get('Origin', ''))
+        if allowed_origin:
+            response.headers['Access-Control-Allow-Origin'] = allowed_origin
+            if allowed_origin != '*':
+                response.headers.add('Vary', 'Origin')
+            response.headers['Access-Control-Allow-Methods'] = 'GET, OPTIONS'
+            response.headers['Access-Control-Allow-Headers'] = 'Content-Type, X-API-Key, Authorization'
+            response.headers['Access-Control-Max-Age'] = '86400'
     return response
 
 scheduler_instance = None
@@ -242,17 +345,19 @@ forwarding_run_lock = threading.Lock()
 # 初始化 CSRF 保护（如果可用）
 if CSRF_AVAILABLE:
     csrf = CSRFProtect(app)
-    # 配置 CSRF
-    app.config['WTF_CSRF_TIME_LIMIT'] = None  # CSRF token 不过期
-    app.config['WTF_CSRF_SSL_STRICT'] = False  # 允许非HTTPS环境（开发环境）
+    # 配置 CSRF：设置有限生命周期（8 小时），避免长期固定 token
+    app.config['WTF_CSRF_TIME_LIMIT'] = 28800
+    app.config['WTF_CSRF_SSL_STRICT'] = app.config.get('SESSION_COOKIE_SECURE', False)
     print("CSRF protection enabled")
 
     # 创建CSRF排除装饰器
     def csrf_exempt(f):
         return csrf.exempt(f)
 else:
+    if _enforce_server_secret_policy():
+        raise RuntimeError("flask-wtf is required for CSRF protection in production deployments.")
     csrf = None
-    # 显式禁用CSRF保护
+    # 显式禁用CSRF保护（仅限非生产环境）
     app.config['WTF_CSRF_ENABLED'] = False
     app.config['WTF_CSRF_CHECK_DEFAULT'] = False
     print("CSRF protection disabled")
@@ -711,6 +816,51 @@ def _prune_login_attempts_locked(current_time: float) -> None:
     ]
     for client_ip in expired_ips:
         login_attempts.pop(client_ip, None)
+    if len(login_attempts) > LOGIN_ATTEMPTS_MAX_ENTRIES:
+        overflow = len(login_attempts) - LOGIN_ATTEMPTS_MAX_ENTRIES
+        oldest_ips = sorted(
+            login_attempts.keys(),
+            key=lambda key: float(login_attempts[key].get('last_attempt', 0)),
+        )[:overflow]
+        for client_ip in oldest_ips:
+            login_attempts.pop(client_ip, None)
+
+
+_sliding_rate_buckets: Dict[str, Dict[str, List[float]]] = {}
+_sliding_rate_lock = threading.Lock()
+
+
+def check_sliding_window_rate_limit(
+    bucket_name: str,
+    key: str,
+    limit: int,
+    window_seconds: int,
+    max_keys: int = 4000,
+) -> tuple[bool, int]:
+    """线程安全的滑动窗口限流器（用于共享页、外部 API 与敏感操作）。"""
+    now = time.time()
+    cutoff = now - window_seconds
+    norm_key = str(key or 'unknown')
+    with _sliding_rate_lock:
+        bucket = _sliding_rate_buckets.setdefault(bucket_name, {})
+        if len(bucket) > max_keys:
+            stale = [k for k, stamps in bucket.items() if not stamps or stamps[-1] <= cutoff]
+            for k in stale:
+                bucket.pop(k, None)
+            if len(bucket) > max_keys:
+                overflow = len(bucket) - max_keys
+                oldest = sorted(bucket.keys(), key=lambda k: bucket[k][-1] if bucket[k] else 0.0)[:overflow]
+                for k in oldest:
+                    bucket.pop(k, None)
+
+        stamps = [ts for ts in bucket.get(norm_key, []) if ts > cutoff]
+        if len(stamps) >= limit:
+            retry_after = max(1, int(window_seconds - (now - stamps[0])))
+            bucket[norm_key] = stamps
+            return False, retry_after
+        stamps.append(now)
+        bucket[norm_key] = stamps
+        return True, 0
 
 
 def check_rate_limit(ip: str) -> tuple[bool, Optional[int]]:
@@ -778,8 +928,20 @@ def reset_login_attempts(ip: str):
 
 # ==================== 密码安全工具 ====================
 
+MAX_BCRYPT_PASSWORD_BYTES = 72
+
+
+def validate_password_byte_length(password: str) -> Optional[str]:
+    if len(str(password or '').encode('utf-8')) > MAX_BCRYPT_PASSWORD_BYTES:
+        return f'密码长度不能超过 {MAX_BCRYPT_PASSWORD_BYTES} 字节'
+    return None
+
+
 def hash_password(password: str) -> str:
-    """使用 bcrypt 哈希密码"""
+    """使用 bcrypt 哈希密码（强制校验 72 字节上限避免静默截断或 bcrypt 5.x ValueError）"""
+    length_error = validate_password_byte_length(password)
+    if length_error:
+        raise ValueError(length_error)
     salt = bcrypt.gensalt()
     hashed = bcrypt.hashpw(password.encode('utf-8'), salt)
     return hashed.decode('utf-8')
@@ -788,7 +950,10 @@ def hash_password(password: str) -> str:
 def verify_password(password: str, hashed: str) -> bool:
     """验证密码是否匹配哈希值"""
     try:
-        return bcrypt.checkpw(password.encode('utf-8'), hashed.encode('utf-8'))
+        raw_bytes = str(password or '').encode('utf-8')
+        if len(raw_bytes) > MAX_BCRYPT_PASSWORD_BYTES:
+            return False
+        return bcrypt.checkpw(raw_bytes, hashed.encode('utf-8'))
     except Exception:
         return False
 
@@ -806,15 +971,15 @@ _cipher_suite = None
 
 def get_encryption_key() -> bytes:
     """
-    从 SECRET_KEY 派生加密密钥
-    使用 PBKDF2 从 SECRET_KEY 派生 32 字节密钥
+    派生加密密钥：优先使用独立的 DATA_ENCRYPTION_KEY，未配置时回退至 SECRET_KEY
+    使用 PBKDF2 派生 32 字节 Fernet 密钥
     """
-    secret_key = resolve_secret_key()
-    if not secret_key:
+    key_material = (os.getenv('DATA_ENCRYPTION_KEY') or '').strip() or resolve_secret_key()
+    if not key_material:
         raise RuntimeError("SECRET_KEY is required for encryption")
 
     # 使用固定盐（因为我们需要确保重启后能解密）
-    # 注意：这里使用固定盐是为了确保密钥一致性，安全性依赖于 SECRET_KEY 的强度
+    # 注意：这里使用固定盐是为了确保密钥一致性，安全性依赖于密钥强度
     salt = b'outlook_email_encryption_salt_v1'
 
     kdf = PBKDF2HMAC(
@@ -823,7 +988,7 @@ def get_encryption_key() -> bytes:
         salt=salt,
         iterations=100000,
     )
-    key = base64.urlsafe_b64encode(kdf.derive(secret_key.encode()))
+    key = base64.urlsafe_b64encode(kdf.derive(key_material.encode()))
     return key
 
 
@@ -894,15 +1059,13 @@ def generate_trace_id() -> str:
 def sanitize_error_details(details: Optional[str]) -> str:
     if not details:
         return ""
-    sanitized = details
+    sanitized = str(details)
     patterns = [
         (r'(?i)(\b(?:https?|socks4|socks5h?)://)[^/\s:@]+:[^@\s/]+@', r'\1***:***@'),
-        (r'(?i)(bearer\s+)[A-Za-z0-9\-._~\+/]+=*', r'\1***'),
-        (r'(?i)(refresh_token|access_token|token|password|passwd|secret)\s*[:=]\s*\"?[A-Za-z0-9\-._~\+/]+=*\"?', r'\1=***'),
-        (r'(?i)(\"refresh_token\"\s*:\s*\")[^\"]+(\"?)', r'\1***\2'),
-        (r'(?i)(\"access_token\"\s*:\s*\")[^\"]+(\"?)', r'\1***\2'),
-        (r'(?i)(\"password\"\s*:\s*\")[^\"]+(\"?)', r'\1***\2'),
-        (r'(?i)(client_secret|refresh_token|access_token)=[^&\s]+', r'\1=***')
+        (r'(?i)(bearer\s+)[^\s"\'&,;]+', r'\1***'),
+        (r'(?i)(refresh_token|access_token|verify_token|api_key|apikey|x-api-key|x-admin-auth|token|password|passwd|secret)\s*[:=]\s*"?[^\s"\'&,;]+"?', r'\1=***'),
+        (r'(?i)("(?:refresh_token|access_token|password|api_key|client_secret|verify_token|x-admin-auth)"\s*:\s*")[^"]+("?)', r'\1***\2'),
+        (r'(?i)(client_secret|refresh_token|access_token|api_key|apikey|verify_token)=[^&\s]+', r'\1=***'),
     ]
     for pattern, repl in patterns:
         sanitized = re.sub(pattern, repl, sanitized)
@@ -1765,7 +1928,12 @@ def init_db():
                 UPDATE settings SET value = ? WHERE key = 'login_password'
             ''', (hashed_password,))
     else:
-        # 首次初始化，哈希默认密码
+        # 首次初始化，哈希默认密码（非打包生产服务器禁止弱默认/占位符密码）
+        if _enforce_server_secret_policy() and (_is_placeholder_secret(LOGIN_PASSWORD) or len(LOGIN_PASSWORD) < 8):
+            raise RuntimeError(
+                "Refusing to initialize production database with a placeholder or weak LOGIN_PASSWORD. "
+                "Please set a strong LOGIN_PASSWORD environment variable (at least 8 characters)."
+            )
         hashed_password = hash_password(LOGIN_PASSWORD)
         cursor.execute('''
             INSERT INTO settings (key, value)
@@ -1782,10 +1950,11 @@ def init_db():
         VALUES ('cloudflare_email_domains', ?)
     ''', (CLOUDFLARE_EMAIL_DOMAINS,))
 
+    encrypted_cf_admin_pw = encrypt_data(CLOUDFLARE_ADMIN_PASSWORD) if CLOUDFLARE_ADMIN_PASSWORD else ''
     cursor.execute('''
         INSERT OR IGNORE INTO settings (key, value)
         VALUES ('cloudflare_admin_password', ?)
-    ''', (CLOUDFLARE_ADMIN_PASSWORD,))
+    ''', (encrypted_cf_admin_pw,))
     cursor.execute('''
         INSERT OR IGNORE INTO settings (key, value)
         VALUES ('cloudflare_ai_username_enabled', 'false')
@@ -1821,7 +1990,12 @@ def init_db():
         ).fetchone()
         legacy_worker_domain = str(legacy_worker_row[0] if legacy_worker_row and legacy_worker_row[0] is not None else '').strip()
         legacy_email_domains = str(legacy_domains_row[0] if legacy_domains_row and legacy_domains_row[0] is not None else '').strip()
-        legacy_admin_password = str(legacy_password_row[0] if legacy_password_row and legacy_password_row[0] is not None else '').strip()
+        legacy_admin_password_raw = str(legacy_password_row[0] if legacy_password_row and legacy_password_row[0] is not None else '').strip()
+        legacy_admin_password = (
+            decrypt_data(legacy_admin_password_raw)
+            if legacy_admin_password_raw and is_encrypted(legacy_admin_password_raw)
+            else legacy_admin_password_raw
+        )
         if legacy_worker_domain and legacy_admin_password:
             cursor.execute(
                 '''
@@ -2133,48 +2307,83 @@ def migrate_sensitive_data(conn):
     """迁移现有明文敏感数据为加密数据"""
     cursor = conn.cursor()
 
-    row = cursor.execute(
-        "SELECT value FROM settings WHERE key = 'external_api_key'"
-    ).fetchone()
-    if row and row[0] and not is_encrypted(row[0]):
-        cursor.execute(
-            "UPDATE settings SET value = ? WHERE key = 'external_api_key'",
-            (encrypt_data(row[0]),),
-        )
+    for setting_key in ('external_api_key', 'cloudflare_admin_password'):
+        row = cursor.execute(
+            'SELECT value FROM settings WHERE key = ?',
+            (setting_key,),
+        ).fetchone()
+        if row and row[0] and not is_encrypted(row[0]):
+            cursor.execute(
+                'UPDATE settings SET value = ? WHERE key = ?',
+                (encrypt_data(row[0]), setting_key),
+            )
+
+    # 加密 groups 中的代理 URL（可能包含代理鉴权密码）
+    cursor.execute('SELECT id, proxy_url, fallback_proxy_url_1, fallback_proxy_url_2 FROM groups')
+    for group_id, g_proxy, g_fb1, g_fb2 in cursor.fetchall():
+        g_needs = False
+        ng_proxy, ng_fb1, ng_fb2 = g_proxy, g_fb1, g_fb2
+        if g_proxy and not is_encrypted(g_proxy):
+            ng_proxy = encrypt_data(g_proxy)
+            g_needs = True
+        if g_fb1 and not is_encrypted(g_fb1):
+            ng_fb1 = encrypt_data(g_fb1)
+            g_needs = True
+        if g_fb2 and not is_encrypted(g_fb2):
+            ng_fb2 = encrypt_data(g_fb2)
+            g_needs = True
+        if g_needs:
+            cursor.execute(
+                '''
+                UPDATE groups
+                SET proxy_url = ?, fallback_proxy_url_1 = ?, fallback_proxy_url_2 = ?
+                WHERE id = ?
+                ''',
+                (ng_proxy, ng_fb1, ng_fb2, group_id),
+            )
 
     # 获取所有账号
-    cursor.execute('SELECT id, password, refresh_token, imap_password FROM accounts')
+    cursor.execute(
+        'SELECT id, password, refresh_token, imap_password, proxy_url, fallback_proxy_url_1, fallback_proxy_url_2 FROM accounts'
+    )
     accounts = cursor.fetchall()
 
     migrated_count = 0
-    for account_id, password, refresh_token, imap_password in accounts:
+    for account_id, password, refresh_token, imap_password, proxy_url, fb1, fb2 in accounts:
         needs_update = False
         new_password = password
         new_refresh_token = refresh_token
         new_imap_password = imap_password
+        new_proxy_url = proxy_url
+        new_fb1 = fb1
+        new_fb2 = fb2
 
-        # 检查并加密 password
         if password and not is_encrypted(password):
             new_password = encrypt_data(password)
             needs_update = True
-
-        # 检查并加密 refresh_token
         if refresh_token and not is_encrypted(refresh_token):
             new_refresh_token = encrypt_data(refresh_token)
             needs_update = True
-
-        # 检查并加密 imap_password
         if imap_password and not is_encrypted(imap_password):
             new_imap_password = encrypt_data(imap_password)
             needs_update = True
+        if proxy_url and not is_encrypted(proxy_url):
+            new_proxy_url = encrypt_data(proxy_url)
+            needs_update = True
+        if fb1 and not is_encrypted(fb1):
+            new_fb1 = encrypt_data(fb1)
+            needs_update = True
+        if fb2 and not is_encrypted(fb2):
+            new_fb2 = encrypt_data(fb2)
+            needs_update = True
 
-        # 更新数据库
         if needs_update:
             cursor.execute('''
                 UPDATE accounts
-                SET password = ?, refresh_token = ?, imap_password = ?
+                SET password = ?, refresh_token = ?, imap_password = ?,
+                    proxy_url = ?, fallback_proxy_url_1 = ?, fallback_proxy_url_2 = ?
                 WHERE id = ?
-            ''', (new_password, new_refresh_token, new_imap_password, account_id))
+            ''', (new_password, new_refresh_token, new_imap_password, new_proxy_url, new_fb1, new_fb2, account_id))
             migrated_count += 1
 
     if migrated_count > 0:
@@ -2249,7 +2458,8 @@ def get_setting_decrypted(key: str, default: str = '') -> str:
     try:
         return decrypt_data(value)
     except Exception:
-        return value
+        app.logger.warning('Setting %s could not be decrypted; returning empty value', key)
+        return ''
 
 
 def is_valid_app_timezone_name(value: str) -> bool:
@@ -2293,16 +2503,36 @@ def get_all_settings() -> Dict[str, str]:
 
 # ==================== 静态资源指纹 ====================
 
+_static_asset_hash_cache: Dict[tuple, str] = {}
+
+
 def compute_static_assets_hash(relative_paths) -> str:
-    digest = hashlib.sha256()
     static_root = Path(app.static_folder)
-    for relative_path in relative_paths:
-        digest.update(str(relative_path).encode('utf-8'))
+    paths_tuple = tuple(str(p) for p in relative_paths)
+    mtime_sig = []
+    for rel in paths_tuple:
+        try:
+            st = (static_root / rel).stat()
+            mtime_sig.append((rel, st.st_mtime_ns, st.st_size))
+        except OSError:
+            mtime_sig.append((rel, 0, 0))
+    cache_key = tuple(mtime_sig)
+    cached = _static_asset_hash_cache.get(cache_key)
+    if cached:
+        return cached
+
+    digest = hashlib.sha256()
+    for relative_path in paths_tuple:
+        digest.update(relative_path.encode('utf-8'))
         digest.update(b'\0')
         with (static_root / relative_path).open('rb') as file_obj:
             for chunk in iter(lambda: file_obj.read(65536), b''):
                 digest.update(chunk)
-    return digest.hexdigest()[:16]
+    result = digest.hexdigest()[:16]
+    if len(_static_asset_hash_cache) > 64:
+        _static_asset_hash_cache.clear()
+    _static_asset_hash_cache[cache_key] = result
+    return result
 
 
 def get_frontend_asset_hash() -> str:
@@ -2403,6 +2633,7 @@ def establish_web_login_session(duration_days: Optional[Union[int, str]] = None)
     if normalized_duration is None:
         raise ValueError('登录有效期无效')
 
+    session.clear()
     session['logged_in'] = True
     session.permanent = True
     if normalized_duration == LOGIN_SESSION_PERMANENT_OPTION:

@@ -690,44 +690,92 @@
         return `/api/share/email/${encodeURIComponent(token)}/email/${encodeURIComponent(email.id)}?${params.toString()}`;
     }
 
+    function sanitizeShareInlineCss(rawStyle) {
+        const cleaned = String(rawStyle || '').replace(/\/\*[\s\S]*?\*\//g, '');
+        if (!cleaned.trim()) return '';
+        const safeDeclarations = [];
+        cleaned.split(';').forEach((decl) => {
+            const trimmed = decl.trim();
+            if (!trimmed) return;
+            const colonIdx = trimmed.indexOf(':');
+            if (colonIdx <= 0) return;
+            const prop = trimmed.slice(0, colonIdx).trim().toLowerCase();
+            const val = trimmed.slice(colonIdx + 1).trim();
+            if (!prop || !val || !/^[a-z-]+$/.test(prop)) return;
+            if (/(?:url|expression|image-set)\s*\(|@import|-moz-binding|behavior\s*:|javascript\s*:|vbscript\s*:|data\s*:/i.test(val)) {
+                return;
+            }
+            if (prop === 'position' && /^(?:fixed|sticky)\b/i.test(val)) return;
+            if (prop === 'behavior' || prop === '-moz-binding') return;
+            safeDeclarations.push(`${prop}: ${val}`);
+        });
+        return safeDeclarations.join('; ');
+    }
+
     function buildSanitizedEmailDocument(rawHtml) {
         let sanitizedBody;
         if (window.DOMPurify && typeof window.DOMPurify.sanitize === 'function') {
-            sanitizedBody = window.DOMPurify.sanitize(rawHtml, {
-                ALLOWED_TAGS: [
-                    'a', 'b', 'i', 'u', 'strong', 'em', 'p', 'br', 'div', 'span', 'img',
-                    'table', 'tr', 'td', 'th', 'thead', 'tbody', 'tfoot', 'ul', 'ol', 'li',
-                    'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'pre', 'code', 'hr', 'center'
-                ],
-                ALLOWED_ATTR: [
-                    'href', 'src', 'alt', 'title', 'style', 'class', 'width', 'height',
-                    'align', 'valign', 'bgcolor', 'border', 'cellpadding', 'cellspacing', 'colspan', 'rowspan'
-                ],
-                ALLOW_DATA_ATTR: false,
-                FORBID_TAGS: ['script', 'style', 'iframe', 'object', 'embed', 'form', 'input', 'button', 'textarea', 'select'],
-                FORBID_ATTR: ['onerror', 'onload', 'onclick', 'onmouseover', 'onfocus', 'onblur']
-            });
+            const safeDataImageRe = /^data:image\/(?:png|jpe?g|gif|webp);base64,[a-z0-9+/=\s]+$/i;
+            const safeHttpUrlRe = /^https?:\/\//i;
+            const safeLinkRe = /^(?:https?:\/\/|mailto:)/i;
+            const hook = (node) => {
+                if (!node || typeof node.hasAttribute !== 'function') return;
+                if (node.hasAttribute('style')) {
+                    const safeCss = sanitizeShareInlineCss(node.getAttribute('style'));
+                    if (safeCss) {
+                        node.setAttribute('style', safeCss);
+                    } else {
+                        node.removeAttribute('style');
+                    }
+                }
+                const tagName = String(node.tagName || '').toUpperCase();
+                if (tagName === 'A') {
+                    const href = String(node.getAttribute('href') || '').trim();
+                    if (href && safeLinkRe.test(href)) {
+                        node.setAttribute('target', '_blank');
+                        node.setAttribute('rel', 'noopener noreferrer');
+                    } else {
+                        node.removeAttribute('href');
+                        node.removeAttribute('target');
+                        node.removeAttribute('rel');
+                    }
+                } else if (tagName === 'IMG') {
+                    const src = String(node.getAttribute('src') || '').trim();
+                    if (src && (safeHttpUrlRe.test(src) || safeDataImageRe.test(src))) {
+                        node.setAttribute('referrerpolicy', 'no-referrer');
+                        node.setAttribute('loading', 'lazy');
+                    } else {
+                        node.removeAttribute('src');
+                    }
+                }
+            };
+            try {
+                window.DOMPurify.addHook('afterSanitizeAttributes', hook);
+                sanitizedBody = window.DOMPurify.sanitize(rawHtml, {
+                    USE_PROFILES: { html: true },
+                    ALLOWED_TAGS: [
+                        'a', 'b', 'i', 'u', 'strong', 'em', 'p', 'br', 'div', 'span', 'img',
+                        'table', 'tr', 'td', 'th', 'thead', 'tbody', 'tfoot', 'ul', 'ol', 'li',
+                        'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'pre', 'code', 'hr',
+                        'center', 'small', 'sub', 'sup', 's', 'del', 'ins', 'font'
+                    ],
+                    ALLOWED_ATTR: [
+                        'href', 'src', 'alt', 'title', 'style', 'class', 'width', 'height',
+                        'align', 'valign', 'bgcolor', 'color', 'border', 'cellpadding',
+                        'cellspacing', 'colspan', 'rowspan', 'target', 'rel', 'referrerpolicy', 'loading'
+                    ],
+                    ALLOW_DATA_ATTR: false,
+                    FORBID_TAGS: [
+                        'script', 'style', 'iframe', 'object', 'embed', 'form', 'input', 'button',
+                        'textarea', 'select', 'meta', 'base', 'link', 'svg', 'math', 'audio', 'video', 'source'
+                    ],
+                    FORBID_ATTR: ['onerror', 'onload', 'onclick', 'onmouseover', 'onfocus', 'onblur', 'srcset', 'formaction']
+                });
+            } finally {
+                window.DOMPurify.removeHook('afterSanitizeAttributes');
+            }
         } else {
             sanitizedBody = `<pre style="white-space:pre-wrap;word-break:break-word;">${escapeHtml(rawHtml)}</pre>`;
-        }
-
-        // 确保外部链接在新标签页安全打开，且图片带 no-referrer 减少防盗链失败
-        const parser = new DOMParser();
-        const parsed = parser.parseFromString(`<div>${sanitizedBody}</div>`, 'text/html');
-        const root = parsed.body.firstElementChild;
-        if (root) {
-            root.querySelectorAll('a[href]').forEach((anchor) => {
-                const href = String(anchor.getAttribute('href') || '').trim();
-                if (/^https?:\/\//i.test(href) || /^mailto:/i.test(href)) {
-                    anchor.setAttribute('target', '_blank');
-                    anchor.setAttribute('rel', 'noopener noreferrer');
-                }
-            });
-            root.querySelectorAll('img').forEach((img) => {
-                img.setAttribute('referrerpolicy', 'no-referrer');
-                img.setAttribute('loading', 'lazy');
-            });
-            sanitizedBody = root.innerHTML;
         }
 
         return `<!DOCTYPE html>
@@ -736,17 +784,19 @@
     <meta charset="UTF-8">
     <meta name="referrer" content="no-referrer">
     <style>
-        html { height: auto; }
+        html { height: 100%; }
         body {
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'PingFang SC', 'Microsoft YaHei', sans-serif;
             font-size: 14.5px;
             line-height: 1.65;
             color: #1e293b;
             margin: 0;
-            padding: 18px 20px;
+            padding: 18px 20px 28px;
             background-color: #ffffff;
-            height: auto;
+            min-height: 100%;
+            box-sizing: border-box;
             overflow-x: auto;
+            overflow-y: auto;
             word-break: break-word;
         }
         img {
@@ -936,7 +986,7 @@
                 ${renderAttachments(email.attachments)}
                 <div class="detail-body-wrapper">
                     ${htmlMode
-                        ? '<div class="iframe-container"><iframe id="shareEmailBodyFrame" title="邮件正文" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"></iframe></div>'
+                        ? '<div class="iframe-container"><iframe id="shareEmailBodyFrame" title="邮件正文" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe></div>'
                         : `<pre class="plain-text-body">${escapeHtml(email.body || '')}</pre>`
                     }
                 </div>
@@ -1043,7 +1093,7 @@
         if (isHtmlEmail(currentEmailDetail)) {
             const iframe = document.createElement('iframe');
             iframe.title = '全屏邮件正文';
-            iframe.setAttribute('sandbox', 'allow-same-origin allow-popups allow-popups-to-escape-sandbox');
+            iframe.setAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox');
             bindAdaptiveIframeHeight(iframe, fullscreenIframeResources, 520);
             iframe.srcdoc = buildSanitizedEmailDocument(String(currentEmailDetail.body || ''));
             contentEl.appendChild(iframe);

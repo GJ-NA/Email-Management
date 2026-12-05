@@ -63,13 +63,16 @@ def cloudflare_temp_request(method: str, endpoint: str, jwt: str = None,
             headers["x-admin-auth"] = admin_password
 
         if method.upper() == 'GET':
-            response = requests.get(url, headers=headers, params=params, timeout=30)
+            response = requests.get(url, headers=headers, params=params, timeout=30, allow_redirects=False)
         elif method.upper() == 'POST':
-            response = requests.post(url, headers=headers, params=params, json=json_data, timeout=30)
+            response = requests.post(url, headers=headers, params=params, json=json_data, timeout=30, allow_redirects=False)
         elif method.upper() == 'DELETE':
-            response = requests.delete(url, headers=headers, params=params, timeout=30)
+            response = requests.delete(url, headers=headers, params=params, timeout=30, allow_redirects=False)
         else:
             return {'success': False, 'error': '不支持的请求方法'}
+
+        if 300 <= response.status_code < 400:
+            return {'success': False, 'error': f'Cloudflare API 返回了不允许的重定向 (HTTP {response.status_code})'}
 
         if response.status_code in (200, 201):
             try:
@@ -81,12 +84,16 @@ def cloudflare_temp_request(method: str, endpoint: str, jwt: str = None,
 
         try:
             error_data = response.json()
-            error_message = error_data.get('message') or error_data.get('error') or response.text
+            raw_err = error_data.get('message') or error_data.get('error') or ''
+            error_message = sanitize_error_details(str(raw_err))[:200] or f'API 请求失败: {response.status_code}'
         except Exception:
-            error_message = response.text or f'API 请求失败: {response.status_code}'
+            error_message = sanitize_error_details(str(getattr(response, 'text', '') or ''))[:200] or f'API 请求失败: {response.status_code}'
         return {'success': False, 'error': error_message}
+    except ValueError as e:
+        return {'success': False, 'error': str(e)}
     except Exception as e:
-        return {'success': False, 'error': f'请求异常: {str(e)}'}
+        app.logger.warning('cloudflare_temp_request failed: %s', sanitize_error_details(str(e)))
+        return {'success': False, 'error': f'请求异常: {sanitize_error_details(str(e))[:160]}'}
 
 
 def cloudflare_get_domains(channel: Optional[Dict[str, Any]] = None) -> tuple[List[str], Optional[str]]:
@@ -444,14 +451,26 @@ def request_cloudflare_ai_usernames(config: Dict[str, Any], count: int,
             },
             json=payload,
             timeout=30,
+            allow_redirects=False,
         )
+    except ValueError as exc:
+        return {'success': False, 'error': str(exc), 'usernames': []}
     except Exception as exc:
-        return {'success': False, 'error': f'AI 用户名生成请求失败: {exc}', 'usernames': []}
+        app.logger.warning('request_cloudflare_ai_usernames failed: %s', sanitize_error_details(str(exc)))
+        return {'success': False, 'error': f'AI 用户名生成请求失败: {sanitize_error_details(str(exc))[:160]}', 'usernames': []}
 
-    if response.status_code >= 400:
+    if 300 <= response.status_code < 400:
         return {
             'success': False,
-            'error': f'AI 用户名生成失败: HTTP {response.status_code} {getattr(response, "text", "")[:120]}'.strip(),
+            'error': f'AI 用户名 API 返回了不允许的重定向 (HTTP {response.status_code})',
+            'usernames': [],
+        }
+
+    if response.status_code >= 400:
+        safe_body = sanitize_error_details(str(getattr(response, 'text', '') or ''))[:120]
+        return {
+            'success': False,
+            'error': f'AI 用户名生成失败: HTTP {response.status_code} {safe_body}'.strip(),
             'usernames': [],
         }
 
@@ -1328,9 +1347,14 @@ def get_temp_email_count() -> int:
 @app.route('/api/temp-emails', methods=['GET'])
 @login_required
 def api_get_temp_emails():
-    """获取所有临时邮箱"""
+    """获取所有临时邮箱（移除遗留凭据字段，避免响应泄露）"""
     emails = load_temp_emails()
-    return jsonify({'success': True, 'emails': emails})
+    sensitive_keys = ('duckmail_password', 'duckmail_token', 'cloudflare_jwt')
+    safe_emails = []
+    for item in emails:
+        cleaned = {k: v for k, v in item.items() if k not in sensitive_keys}
+        safe_emails.append(cleaned)
+    return jsonify({'success': True, 'emails': safe_emails})
 
 
 @app.route('/api/temp-emails/tags', methods=['POST'])

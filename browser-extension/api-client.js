@@ -7,8 +7,42 @@
     return String(serverUrl || '').trim().replace(/\/+$/, '');
   }
 
+  function isLoopbackHost(hostname) {
+    const host = String(hostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+    return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host.endsWith('.localhost');
+  }
+
+  function validateServerUrl(serverUrl) {
+    const trimmed = trimUrl(serverUrl);
+    if (!trimmed) {
+      throw new Error('请先填写服务地址');
+    }
+    let parsed;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      throw new Error('服务地址格式无效');
+    }
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      throw new Error('服务地址仅支持 HTTPS（本机可使用 HTTP）');
+    }
+    if (parsed.protocol === 'http:' && !isLoopbackHost(parsed.hostname)) {
+      throw new Error('远程服务地址必须使用 HTTPS，仅本机 localhost / 127.0.0.1 允许 HTTP');
+    }
+    return trimmed;
+  }
+
+  function resolveSameOriginLaunchUrl(rawLaunchUrl, serverUrl) {
+    const base = new URL(serverUrl);
+    const resolved = new URL(String(rawLaunchUrl || ''), base);
+    if (resolved.origin !== base.origin || (resolved.protocol !== 'https:' && resolved.protocol !== 'http:')) {
+      throw new Error('服务端返回了非同源的登录跳转地址，已拒绝打开');
+    }
+    return resolved.href;
+  }
+
   function buildOriginPattern(serverUrl) {
-    const parsed = new URL(serverUrl);
+    const parsed = new URL(validateServerUrl(serverUrl));
     return `${parsed.protocol}//${parsed.host}/*`;
   }
 
@@ -113,11 +147,8 @@
   }
 
   async function loginForLaunch(config, nextPath = '/') {
-    const serverUrl = trimUrl(config.serverUrl);
+    const serverUrl = validateServerUrl(config.serverUrl);
     const password = String(config.password || '');
-    if (!serverUrl) {
-      throw new Error('请先填写服务地址');
-    }
     if (!password) {
       throw new Error('请先填写登录密码');
     }
@@ -141,15 +172,15 @@
     }
 
     return {
-      launchUrl: new URL(payload.launch_url, serverUrl).href,
+      launchUrl: resolveSameOriginLaunchUrl(payload.launch_url, serverUrl),
       expiresIn: payload.expires_in || 60,
     };
   }
 
   async function loginWithPasswordSession(config) {
-    const serverUrl = trimUrl(config.serverUrl);
+    const serverUrl = validateServerUrl(config.serverUrl);
     const password = String(config.password || '');
-    if (!serverUrl || !password) {
+    if (!password) {
       throw new Error('请先填写服务地址和登录密码');
     }
 
@@ -200,10 +231,7 @@
   }
 
   async function ensureSession(config, { force = false } = {}) {
-    const serverUrl = trimUrl(config.serverUrl);
-    if (!serverUrl) {
-      throw new Error('请先填写服务地址');
-    }
+    const serverUrl = validateServerUrl(config.serverUrl);
 
     const granted = await ensureHostPermission(serverUrl);
     if (!granted) {
@@ -407,11 +435,27 @@
     return true;
   }
 
+  async function logoutSession(config) {
+    const serverUrl = validateServerUrl(config.serverUrl);
+    try {
+      await apiRequest({ ...config, serverUrl }, '/logout', {
+        method: 'POST',
+        headers: { Accept: 'application/json' },
+      });
+    } finally {
+      cachedCsrfToken = '';
+      cachedSessionServerUrl = '';
+    }
+    return true;
+  }
+
   window.OutlookExtensionApi = {
     trimUrl,
+    validateServerUrl,
     ensureHostPermission,
     loginForLaunch,
     loginWithPasswordSession,
+    logoutSession,
     openConsole,
     getEmbeddedConsoleUrl,
     getCsrfToken,
