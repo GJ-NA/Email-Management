@@ -232,7 +232,7 @@ Email Management/
 ├─ templates/                   # Flask 页面模板（主工作台、登录页、共享邮箱页）
 ├─ browser-extension/           # Chrome / Edge Manifest V3 侧边栏扩展
 ├─ scripts/                     # 密码重置、Windows EXE / macOS DMG 打包脚本
-├─ tests/                       # 自动化单元测试与契约回归套件（449+ 用例）
+├─ tests/                       # 精简分域自动化测试套件（9 个领域测试模块，全量默认直跑）
 ├─ docs/                        # 部署、API、安全、本地保留、升级与故障排除文档
 ├─ runtime/                     # 源码运行本机数据（已忽略）
 ├─ data/                        # Docker 持久化数据（已忽略）
@@ -252,8 +252,7 @@ Email Management/
 
 ```powershell
 .venv\Scripts\python.exe -m pip install -r requirements-dev.txt
-.venv\Scripts\python.exe -m pytest -q          # 快速 smoke 回归
-.venv\Scripts\python.exe -m pytest --full -q   # 完整集成与契约测试（449+ 项）
+.venv\Scripts\python.exe -m pytest -q          # 运行全部领域单元、集成与安全回归测试
 .venv\Scripts\python.exe -m compileall -q email_management.py email_management_web mail_reader.py scripts tests
 ```
 
